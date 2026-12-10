@@ -61,7 +61,7 @@ status line must be written exactly as shown, because the job runner parses it.
   8.31 s -> 7.95 s, total 490.39 s -> 408.44 s (16.7% faster, 1.20x). Output
   model identical. Pure Python (no C helper). Coordinates containing NaN/inf
   take the old full check, because dropping rows early would otherwise change
-  how they are rejected. PR #PRNUM.
+  how they are rejected. PR #4.
 
 ## OPT-002: Compute radial density tables without a Python loop per radius
 - **Status:** open
