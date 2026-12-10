@@ -158,7 +158,7 @@ def bench_segment(qfit, model):
     print(f"  segment {dt:.2f}s, {result.natoms} atoms, "
           f"avg conformers {result.average_conformers():.3f}", flush=True)
     return {"seconds": dt, "natoms": int(result.natoms),
-            "average_conformers": float(result.average_conformers())}
+            "average_conformers": float(result.average_conformers())}, result
 
 
 def main():
@@ -173,6 +173,9 @@ def main():
                         "(gives qfit_segment realistic input), e.g. "
                         "example/qfit_protein_example/multiconformer_model2.pdb")
     p.add_argument("--out", default=None, help="Write JSON results here")
+    p.add_argument("--save-model", default=None,
+                   help="Write the final model (after the last stage run) "
+                        "here, so two runs can be compared for identical output")
     p.add_argument("--keep", action="store_true", help="Keep the work dir")
     a = p.parse_args()
 
@@ -191,7 +194,9 @@ def main():
                 tmp_dir, a.nproc, a.checkpoints_from)
             if "segment" in a.stages:
                 print("segment:")
-                results["segment"] = bench_segment(qfit, model)
+                results["segment"], model = bench_segment(qfit, model)
+            if a.save_model:
+                model.tofile(a.save_model)
     finally:
         if a.out:
             with open(a.out, "w") as f:

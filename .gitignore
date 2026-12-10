@@ -108,3 +108,8 @@ ENV/
 validation_metrics.txt
 tmp*
 *.pse
+
+# Software factory (see factory/README.md)
+.factory/
+.claude/worktrees/
+factory/PAUSED
