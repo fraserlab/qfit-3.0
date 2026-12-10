@@ -30,7 +30,7 @@ status line must be written exactly as shown, because the job runner parses it.
 
 
 ## OPT-001: Early-exit duplicate check in _UniqueCoordinateSet.add
-- **Status:** open
+- **Status:** merged
 - **Where:** src/qfit/qfit.py, `_UniqueCoordinateSet.add` (called from `QFitRotamericResidue._sample_sidechain`)
 - **Evidence:** Scout 2026-12-10, cProfile of `--stages residues` (479.2 s under
   the profiler): `add` is 84.9 s cumulative, 70.6 s own time, 130,401 calls =
@@ -56,7 +56,12 @@ status line must be written exactly as shown, because the job runner parses it.
   `sqrt(sum / natoms) >= cutoff` expression, so rounding in the partial sums
   cannot flip a borderline case. The fallback path for differing atom counts
   must stay.
-- **Result:**
+- **Result:** Gate 2026-12-10, median of 3 runs, main -> branch:
+  `residues` 478.08 s -> 396.77 s, `overhead` 4.00 s -> 3.79 s, `segment`
+  8.31 s -> 7.95 s, total 490.39 s -> 408.44 s (16.7% faster, 1.20x). Output
+  model identical. Pure Python (no C helper). Coordinates containing NaN/inf
+  take the old full check, because dropping rows early would otherwise change
+  how they are rejected. PR #PRNUM.
 
 ## OPT-002: Compute radial density tables without a Python loop per radius
 - **Status:** open
