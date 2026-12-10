@@ -827,6 +827,7 @@ class _UniqueCoordinateSet:
         self.cutoff = cutoff
         self.coor_list = []
         self._stacked = None
+        self._all_finite = True
 
     def __len__(self):
         return len(self.coor_list)
@@ -843,12 +844,43 @@ class _UniqueCoordinateSet:
         if n and self._stacked is None:
             if not _is_new_conformer_unique(coor, self.coor_list, self.cutoff):
                 return False
-        elif n:
+        elif n and not (self._all_finite and np.isfinite(coor).all()):
+            # NaN/inf anywhere must reach the full expression unchanged
             delta = self._stacked[:n] - coor
             rmsds = np.sqrt((delta ** 2).sum(axis=(1, 2)) / coor.shape[0])
             if not np.all(rmsds >= self.cutoff):
                 return False
+        elif n:
+            # Early exit: accumulate squared deviations one atom at a time,
+            # side chain tip (last atom) first, and drop accepted conformers
+            # whose partial sum already puts them beyond the cutoff (a partial
+            # sum of non-negative terms is a lower bound on the full sum).
+            # The margin keeps rounding in the partial sums from deciding a
+            # borderline case: survivors get the full expression below.
+            natoms = coor.shape[0]
+            stacked = self._stacked
+            bound = self.cutoff ** 2 * natoms * (1 + 1e-9)
+            diff = stacked[:n, natoms - 1] - coor[natoms - 1]
+            partial = np.einsum("ij,ij->i", diff, diff)
+            keep = ~(partial > bound)
+            rows = np.flatnonzero(keep)
+            partial = partial[keep]
+            for atom in range(natoms - 2, -1, -1):
+                if rows.size <= 16:
+                    break
+                diff = stacked[rows, atom] - coor[atom]
+                partial += np.einsum("ij,ij->i", diff, diff)
+                keep = ~(partial > bound)
+                rows = rows[keep]
+                partial = partial[keep]
+            if rows.size:
+                delta = stacked[rows] - coor
+                rmsds = np.sqrt((delta ** 2).sum(axis=(1, 2)) / natoms)
+                if not np.all(rmsds >= self.cutoff):
+                    return False
         self.coor_list.append(coor)
+        if self._all_finite and not np.isfinite(coor).all():
+            self._all_finite = False
         if n == 0:
             self._stacked = np.empty((64,) + coor.shape)
         elif self._stacked is None:

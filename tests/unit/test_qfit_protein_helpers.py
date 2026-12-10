@@ -265,3 +265,103 @@ class TestUniqueCoordinateSet(UnitBase):
         assert len(unique) == len(reference) < len(candidates)
         for a, b in zip(unique.coor_list, reference):
             assert a is b
+
+    @staticmethod
+    def _reference_add(accepted, coor, cutoff):
+        """The check add() made before it dropped distant conformers early."""
+        if accepted:
+            delta = np.stack(accepted) - coor
+            rmsds = np.sqrt((delta ** 2).sum(axis=(1, 2)) / coor.shape[0])
+            if not np.all(rmsds >= cutoff):
+                return False
+        accepted.append(coor)
+        return True
+
+    def _assert_same_decisions(self, candidates, cutoff):
+        from qfit.qfit import _UniqueCoordinateSet
+        reference = []
+        decisions_ref = [self._reference_add(reference, coor, cutoff)
+                         for coor in candidates]
+        unique = _UniqueCoordinateSet(cutoff)
+        decisions = [unique.add(coor) for coor in candidates]
+        assert decisions == decisions_ref
+        assert len(unique) == len(reference)
+        for a, b in zip(unique.coor_list, reference):
+            assert a is b
+        return decisions
+
+    def test_early_exit_matches_full_check_sidechain_like(self):
+        # Like side chain sampling: conformers share the first atoms and
+        # differ towards the tip, with near-duplicates either side of cutoff
+        from qfit.qfit import DEFAULT_RMSD_CUTOFF
+        rng = np.random.default_rng(1)
+        natoms = 12
+        backbone = rng.random((5, 3)) * 5
+        candidates = []
+        for _ in range(400):
+            coor = np.empty((natoms, 3))
+            coor[:5] = backbone
+            coor[5:] = rng.random((natoms - 5, 3)) * 5
+            candidates.append(coor)
+            for scale in (0.5, 0.999999, 1.000001, 2.0):
+                # RMSD of the copy is scale * cutoff, carried by one atom
+                for atom in (0, 6, natoms - 1):
+                    near = coor.copy()
+                    near[atom, 0] += scale * DEFAULT_RMSD_CUTOFF * np.sqrt(natoms)
+                    candidates.append(near)
+            # spread over all atoms
+            candidates.append(coor + 0.999999 * DEFAULT_RMSD_CUTOFF / np.sqrt(3))
+            candidates.append(coor + 1.000001 * DEFAULT_RMSD_CUTOFF / np.sqrt(3))
+        rng.shuffle(candidates)
+        decisions = self._assert_same_decisions(candidates, DEFAULT_RMSD_CUTOFF)
+        assert True in decisions[1:] and False in decisions
+
+    def test_early_exit_matches_full_check_edge_cases(self):
+        from qfit.qfit import DEFAULT_RMSD_CUTOFF
+        rng = np.random.default_rng(2)
+        # exact duplicates, a single atom, and a cutoff of zero
+        base = list(rng.random((100, 9, 3)) * 5)
+        self._assert_same_decisions(base + base, DEFAULT_RMSD_CUTOFF)
+        single = list(rng.random((200, 1, 3)) * 0.05)
+        self._assert_same_decisions(single, DEFAULT_RMSD_CUTOFF)
+        self._assert_same_decisions(base + base, 0.0)
+        # NaN/inf coordinates never compare as ">= cutoff": a candidate with
+        # one is rejected, and an accepted first one blocks every later add
+        for bad in (np.nan, np.inf):
+            for position in (0, 20):
+                broken = [c.copy() for c in base[:40]]
+                broken[position][3, 1] = bad
+                decisions = self._assert_same_decisions(
+                    broken, DEFAULT_RMSD_CUTOFF)
+                if bad is np.nan:
+                    assert not any(decisions[max(position, 1):position + 1])
+        both_inf = [c.copy() for c in base[:40]]
+        both_inf[0][3, 1] = both_inf[7][3, 1] = np.inf
+        self._assert_same_decisions(both_inf, DEFAULT_RMSD_CUTOFF)
+        # more accepted conformers than the full check is applied to directly
+        many = list(rng.random((500, 14, 3)) * 0.02)
+        self._assert_same_decisions(many, DEFAULT_RMSD_CUTOFF)
+
+    def test_differing_atom_counts_use_generic_check(self):
+        from qfit.qfit import (_UniqueCoordinateSet, _is_new_conformer_unique,
+                               DEFAULT_RMSD_CUTOFF)
+        rng = np.random.default_rng(3)
+        first = list(rng.random((30, 8, 3)) * 5)
+        unique = _UniqueCoordinateSet(DEFAULT_RMSD_CUTOFF)
+        for coor in first:
+            assert unique.add(coor)
+        assert not unique.add(first[3] + 1e-4)
+        # a different atom count is left to the generic check, whatever it
+        # does with it (it cannot broadcast these shapes)
+        other = rng.random((10, 3))
+
+        def outcome(check):
+            try:
+                return bool(check())
+            except Exception as err:  # pylint: disable=broad-except
+                return type(err)
+
+        expected = outcome(lambda: _is_new_conformer_unique(
+            other, list(first), DEFAULT_RMSD_CUTOFF))
+        assert outcome(lambda: unique.add(other)) == expected
+        assert unique._stacked is None
