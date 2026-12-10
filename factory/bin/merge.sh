@@ -34,5 +34,9 @@ if [ "$PR_HEAD" != "$GATED" ]; then
   fi
 fi
 
-gh pr merge "$PR" --squash --delete-branch --match-head-commit "$PR_HEAD" || die "merge of PR #$PR failed"
+# No --delete-branch: gh would also try to delete the local branch, which is
+# checked out in the worktree. run-job.sh removes that one afterwards.
+PR_BRANCH="$(gh pr view "$PR" --json headRefName --jq .headRefName)"
+gh pr merge "$PR" --squash --match-head-commit "$PR_HEAD" || die "merge of PR #$PR failed"
+git -C "$FACTORY_REPO" push -q "$FACTORY_REMOTE" --delete "$PR_BRANCH" 2>/dev/null || log "could not delete remote branch $PR_BRANCH"
 log "merged PR #$PR ($PR_HEAD)"
