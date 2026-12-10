@@ -99,7 +99,25 @@ def is_github_pull_request():
 
 
 def create_fmodel(pdb_file_name, high_resolution, output_file=None,
-                  em=False, reference_file=None):
+                  em=False, reference_file=None, algorithm=None):
+    """
+    Run phenix.fmodel to write model structure factors to an MTZ file.
+
+    Args:
+        pdb_file_name: Input model.
+        high_resolution: Resolution limit (ignored with reference_file).
+        output_file: Output MTZ path; a temporary file if None.
+        em: Use electron scattering factors.
+        reference_file: Reflection file that defines the Miller indices.
+        algorithm: Structure factor algorithm, "fft" or "direct"; None
+            leaves the fmodel default (FFT). The FFT result is an
+            approximation whose value depends on the cctbx version; direct
+            summation does not, so use "direct" when a test asserts on
+            absolute map values.
+
+    Returns:
+        Path of the MTZ file.
+    """
     if output_file is None:
         output_file = tempfile.NamedTemporaryFile(suffix="-fmodel.mtz").name
     fmodel_args = [
@@ -114,6 +132,8 @@ def create_fmodel(pdb_file_name, high_resolution, output_file=None,
         fmodel_args.append(f"high_resolution={high_resolution}")
     if em:
         fmodel_args.append("scattering_table=electron")
+    if algorithm:
+        fmodel_args.append(f"structure_factors_accuracy.algorithm={algorithm}")
     # XXX the CLI implementation for mmtbx tools has changed - the old 'run'
     # method no longer exists in the current repo
     if hasattr(fmodel, "run"):

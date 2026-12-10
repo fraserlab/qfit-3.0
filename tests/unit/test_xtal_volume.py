@@ -14,6 +14,14 @@ from qfit.xtal.volume import XMap
 
 from .base_test_case import UnitBase
 
+# The tests that assert on absolute map values compute Fcalc by direct
+# summation.  The default FFT structure factors are an approximation whose
+# value depends on the cctbx version (the exp() table lookup in the density
+# sampling became interpolated in cctbx 2026.11, moving sigma-scaled values of
+# this map by up to 0.006), while direct summation gives the same map with
+# every cctbx from 2025.6 to 2026.11; see factory/reports/issue-5/.
+SF_ALGORITHM = "direct"
+
 
 class TestVolumeXmapIO(UnitBase):
     def test_xmap_from_mtz_water(self):
@@ -60,11 +68,11 @@ class TestVolumeXmapIO(UnitBase):
             assert tuple(xmap.origin) == (0.0, 0.0, 0.0)
             assert xmap.n_real() == (24, 36, 48)
             # assert list(xmap.array[0:5]) == ""
-            assert xmap.value_at(0, 0, 0) == pytest.approx(-0.4325, abs=0.0001)
-            assert xmap.value_at(11, 16, 20) == pytest.approx(-0.60875, abs=0.0001)
+            assert xmap.value_at(0, 0, 0) == pytest.approx(-0.43364, abs=0.0001)
+            assert xmap.value_at(11, 16, 20) == pytest.approx(-0.61097, abs=0.0001)
             assert tuple(xmap.offset) == (0, 0, 0)
 
-        MTZ = self.make_tiny_fmodel_mtz()
+        MTZ = self.make_tiny_fmodel_mtz(algorithm=SF_ALGORITHM)
         xmap1 = XMap.fromfile(MTZ, label="FWT,PHIFWT", transformer="cctbx")
         # print([str(x) for x in xmap1.unit_cell.space_group.symop_list])
         _validate_map(xmap1)
@@ -89,7 +97,7 @@ class TestVolumeXmapIO(UnitBase):
             assert xmap.n_real() == (28, 31, 39)
             assert tuple(xmap.origin) == (0.0, 0.0, 0.0)
             assert tuple(xmap.offset) == (-7, 11, 6)
-            assert xmap.value_at(0, 0, 0) == pytest.approx(2.19792, abs=0.00001)
+            assert xmap.value_at(0, 0, 0) == pytest.approx(2.19919, abs=0.00001)
 
         coor = [[1.0, 7.0, 5.0], [4.0, 11.0, 11.0]]
         xmap3 = xmap1.extract(coor)
@@ -167,11 +175,11 @@ class TestVolumeXmapIO(UnitBase):
             assert xmap.array.size == 117992
             assert tuple(xmap.origin) == (0, 0, 0)
             assert xmap.n_real() == (43, 49, 56)
-            assert xmap.value_at(0, 0, 0) == pytest.approx(0.4904, abs=0.0001)
-            assert xmap.value_at(20, 20, 20) == pytest.approx(0.3415, abs=0.0001)
+            assert xmap.value_at(0, 0, 0) == pytest.approx(0.4937, abs=0.0001)
+            assert xmap.value_at(20, 20, 20) == pytest.approx(0.3416, abs=0.0001)
             assert tuple(xmap.offset) == (-15, 8, -3)
 
-        MTZ = self.make_tiny_fmodel_mtz()
+        MTZ = self.make_tiny_fmodel_mtz(algorithm=SF_ALGORITHM)
         from mmtbx.command_line import mtz2map
         from libtbx.utils import null_out
 
@@ -256,7 +264,7 @@ class TestVolumeXmapIO(UnitBase):
 
     # XXX not sure this still adds much value...
     def test_cctbx_io_with_fft(self):
-        MTZ = self.make_tiny_fmodel_mtz()
+        MTZ = self.make_tiny_fmodel_mtz(algorithm=SF_ALGORITHM)
         miller_arrays = any_file(MTZ).file_object.as_miller_arrays()
         coeffs = miller_arrays[0]
         fft_map = coeffs.fft_map(
@@ -278,8 +286,8 @@ class TestVolumeXmapIO(UnitBase):
             assert tuple(xmap.origin) == (0.0, 0.0, 0.0)
             assert xmap.n_real() == (24, 36, 48)
             # assert list(xmap.array[0:5]) == ""
-            assert xmap.value_at(0, 0, 0) == pytest.approx(-0.4325, abs=0.0001)
-            assert xmap.value_at(22, 18, 12) == pytest.approx(-0.55146, abs=0.0001)
+            assert xmap.value_at(0, 0, 0) == pytest.approx(-0.43364, abs=0.0001)
+            assert xmap.value_at(22, 18, 12) == pytest.approx(-0.55208, abs=0.0001)
             assert tuple(xmap.offset) == (0, 0, 0)
         xmap1 = XMap.fromfile(tmp_map, resolution=coeffs.d_min())
         _validate_map(xmap1)

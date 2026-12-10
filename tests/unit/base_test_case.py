@@ -15,12 +15,15 @@ class UnitBase(BaseTestRunner):
     TINY_CIF = op.join(DATA, "phe113_fake_uc.cif.gz")
     EXAMPLES = op.join(op.dirname(TESTS_DIR), "example")
 
-    def make_tiny_fmodel_mtz(self):
+    def make_tiny_fmodel_mtz(self, algorithm=None):
         """
         Use 'phenix.fmodel' to generate Fcalc map coefficients in MTZ format
+
+        Pass algorithm="direct" when the test asserts on absolute map values:
+        the default FFT structure factors change with the cctbx version.
         """
         mtz_out = tempfile.NamedTemporaryFile(suffix="-fmodel.mtz").name
-        self._create_fmodel(self.TINY_PDB, 1.39, mtz_out)
+        self._create_fmodel(self.TINY_PDB, 1.39, mtz_out, algorithm=algorithm)
         print(mtz_out)
         return mtz_out
 
