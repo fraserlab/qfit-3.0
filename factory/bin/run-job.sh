@@ -90,10 +90,13 @@ PROMPT="$(cat "$FACTORY_BASELINE/factory/prompts/_common.md" "$FACTORY_BASELINE/
 ( cd "$WT" && exec claude -p "$PROMPT" --settings "$FACTORY_BASELINE/factory/settings.json" \
     --permission-mode auto --permission-prompts none ) > "$RUNLOG" 2>&1 &
 pid=$!
-( sleep $(( TIMEOUT_H * 3600 )); log "timeout after ${TIMEOUT_H}h; stopping agent"; kill -TERM $pid ) 2>>"$RUNLOG" &
+# Watchdog. It must not keep our stdout open, and its sleep must die with it.
+( trap 'kill $s 2>/dev/null; exit 0' TERM
+  sleep $(( TIMEOUT_H * 3600 )) & s=$!; wait $s
+  log "timeout after ${TIMEOUT_H}h; stopping agent"; kill -TERM $pid ) >/dev/null 2>>"$RUNLOG" &
 watchdog=$!
 wait $pid; rc=$?
-kill $watchdog 2>/dev/null
+kill $watchdog 2>/dev/null; wait $watchdog 2>/dev/null
 log "agent exited with status $rc"
 [ -f "$WT/.factory/gate.json" ] && cp "$WT/.factory/gate.json" "$FACTORY_LOGS/$NAME.gate.json"
 
