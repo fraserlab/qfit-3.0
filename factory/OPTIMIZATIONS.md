@@ -64,7 +64,7 @@ status line must be written exactly as shown, because the job runner parses it.
   how they are rejected. PR #4.
 
 ## OPT-002: Compute radial density tables without a Python loop per radius
-- **Status:** open
+- **Status:** rejected
 - **Where:** src/qfit/xtal/legacy_transformer.py, `_radial_density` and `initialize`
   (reached from `_BaseQFit._subtract_transformer` in src/qfit/qfit.py)
 - **Evidence:** Scout 2026-12-10. Constructing `QFitRotamericResidue` for the 11
@@ -90,7 +90,14 @@ status line must be written exactly as shown, because the job runner parses it.
   the `r > 1e-4` Taylor branch) and should be checked for bitwise equality
   against the current tables; summation order inside `np.sum` is the thing
   that could differ.
-- **Result:**
+- **Result:** Rejected. Gate 2026-12-11, median of 3 runs, main -> branch:
+  `residues` 402.82 s -> 392.06 s, `overhead` 4.05 s -> 4.13 s, `segment`
+  8.08 s -> 8.08 s, total 414.96 s -> 404.51 s (2.5% faster), below the
+  required 5%. Both the vectorized 50-node rule and the per-key memoization
+  were implemented (9.4 ms -> 0.31 ms per table), the output model was
+  identical and tests passed (198 passed, 0 failed), so the change is correct
+  but, as predicted, removes only the ~10-15 s this hot spot costs on the
+  benchmark; nothing more can be gained within the idea. Code not merged.
 
 ## OPT-003: Hand the conformer QP to OSQP without rebuilding it through cvxpy
 - **Status:** open
