@@ -16,7 +16,7 @@ Multiconformer modelling for X-ray and cryo-EM data. Package source is in
 
 ## Tests
 
-- `pytest tests -m "not perf" -n 4` is the full suite (about 2 minutes).
+- `pytest tests -m "not perf" -n 4` is the full suite (about 4 minutes on an idle machine).
   Markers: `slow`, `fast`, `cryoem`, `perf`. Unit tests are in `tests/unit/`.
 - `pytest -m perf tests/test_performance.py -s` runs the timing tests.
 - `python scripts/benchmarks/bench_qfit_protein.py --out results.json` is the

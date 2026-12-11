@@ -15,7 +15,7 @@ written by the repository owner and labelled `factory`.
    `factory/reports/issue-<N>/`: figures as PNG made with matplotlib, numbers
    as a small CSV or JSON. Only make a figure when it shows something a
    sentence cannot. Commit them with the change.
-5. Commit, then run `$FACTORY_GATE <worktree> issue`.
+5. Commit, then request the gate in `issue` mode.
 6. Gate passed: push and open a pull request whose body starts with
    `Fixes #<N>` and then covers, briefly: what was wrong (root cause, not
    symptom), what changed, how it was verified (the test, and the gate's test

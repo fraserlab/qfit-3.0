@@ -30,7 +30,7 @@ plist() {  # plist <job> <schedule xml>
   </array>
   <key>WorkingDirectory</key><string>$FACTORY_REPO</string>
   $2
-  <key>ProcessType</key><string>Background</string>
+  <key>ProcessType</key><string>Standard</string>
   <key>StandardOutPath</key><string>$FACTORY_LOGS/launchd-$1.log</string>
   <key>StandardErrorPath</key><string>$FACTORY_LOGS/launchd-$1.log</string>
 </dict>

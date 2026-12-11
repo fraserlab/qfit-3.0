@@ -34,7 +34,9 @@ Jobs never overlap, and a job with nothing to do exits before starting an agent.
 | `issue` | issue fixes | No test that passes on `main` fails or is skipped on the branch; no new test fails. |
 | `optimize` | optimizations | The `issue` checks; no passing test removed; benchmark median total at least 5% faster over 3 interleaved runs; no stage slower by more than 5% and 0.5 s; output model identical to `main`'s. |
 
-`factory/bin/merge.sh` refuses to merge unless the gate passed for the commit
+Agents do not run the gate themselves: they ask for it and end their turn,
+`run-job.sh` runs it with no time limit, then resumes the agent with the
+verdict. `factory/bin/merge.sh` refuses to merge unless the gate passed for the commit
 being merged and `main` has not moved since. Agents are denied `gh pr merge`
 directly (`factory/settings.json`). The gate and merge scripts always run from
 a separate checkout of `main`, so a branch cannot change the rules it is

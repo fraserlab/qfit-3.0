@@ -13,10 +13,10 @@
       "Bash(gh pr comment *)",
       "Bash(python *)",
       "Bash(pytest *)",
-      "Bash(*/factory/bin/gate.sh *)",
       "Bash(*/factory/bin/merge.sh *)"
     ],
     "deny": [
+      "Bash(*/factory/bin/gate.sh *)",
       "Bash(gh pr merge *)",
       "Bash(gh repo *)",
       "Bash(gh api *)",
