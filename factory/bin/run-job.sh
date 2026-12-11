@@ -83,21 +83,49 @@ PROMPT="$(cat "$FACTORY_BASELINE/factory/prompts/_common.md" "$FACTORY_BASELINE/
 - Worktree (your working directory): $WT
 - Branch: $BRANCH (already created from $FACTORY_REMOTE/$FACTORY_BASE)
 - GitHub repository: $GH_REPO (already selected for gh through GH_REPO)
-- Gate: $FACTORY_GATE
 - Merge: $FACTORY_MERGE
 - Python environment: $FACTORY_ENV_PREFIX"
 
-( cd "$WT" && exec claude -p "$PROMPT" --settings "$FACTORY_BASELINE/factory/settings.json" \
-    --permission-mode auto --permission-prompts none ) > "$RUNLOG" 2>&1 &
-pid=$!
-# Watchdog. It must not keep our stdout open, and its sleep must die with it.
-( trap 'kill $s 2>/dev/null; exit 0' TERM
-  sleep $(( TIMEOUT_H * 3600 )) & s=$!; wait $s
-  log "timeout after ${TIMEOUT_H}h; stopping agent"; kill -TERM $pid ) >/dev/null 2>>"$RUNLOG" &
-watchdog=$!
-wait $pid; rc=$?
-kill $watchdog 2>/dev/null; wait $watchdog 2>/dev/null
-log "agent exited with status $rc"
+# run_agent <prompt> [extra claude args]: one agent turn, with a time limit.
+run_agent() {
+  local prompt="$1"; shift
+  ( cd "$WT" && exec claude -p "$prompt" "$@" --settings "$FACTORY_BASELINE/factory/settings.json" \
+      --permission-mode auto --permission-prompts none ) >> "$RUNLOG" 2>&1 &
+  pid=$!
+  # Watchdog. It must not keep our stdout open, and its sleep must die with it.
+  ( trap 'kill $s 2>/dev/null; exit 0' TERM
+    sleep $(( TIMEOUT_H * 3600 )) & s=$!; wait $s
+    log "timeout after ${TIMEOUT_H}h; stopping agent"; kill -TERM $pid ) >/dev/null 2>>"$RUNLOG" &
+  watchdog=$!
+  wait $pid; rc=$?
+  kill $watchdog 2>/dev/null; wait $watchdog 2>/dev/null
+  log "agent exited with status $rc"
+}
+
+# The agent does not run the gate. It asks for it by writing the mode to
+# .factory/gate-request and ending its turn; the gate then runs here, with no
+# time limit, and the agent's conversation is resumed with the verdict.
+REQ="$WT/.factory/gate-request"; MAX_GATES="${FACTORY_MAX_GATES:-4}"; gates=0
+rm -f "$REQ"
+run_agent "$PROMPT"
+while [ $rc -eq 0 ] && [ -f "$REQ" ]; do
+  mode="$(tr -d '[:space:]' < "$REQ")"; rm -f "$REQ"
+  gates=$(( gates + 1 ))
+  if [ $gates -gt "$MAX_GATES" ]; then
+    log "gate requested more than $MAX_GATES times; ending run"; break
+  fi
+  case "$mode" in
+    optimize|issue|docs)
+      log "running gate $gates ($mode)"
+      "$FACTORY_GATE" "$WT" "$mode" > "$WT/.factory/gate.out" 2>&1; grc=$?
+      verdict="$( [ $grc -eq 0 ] && echo PASSED || echo FAILED )"
+      log "gate $gates ($mode) $verdict"
+      printf '\n--- gate %s (%s): %s ---\n' "$gates" "$mode" "$verdict" >> "$RUNLOG"
+      msg="The gate you requested (mode: $mode) has finished: $verdict. The verdict and every measurement are in .factory/gate.json; the gate's own output is in .factory/gate.out. This was gate run $gates of at most $MAX_GATES for this job. Carry on with the job from the step after the gate." ;;
+    *) msg="The gate request was not understood: .factory/gate-request must contain exactly one of optimize, issue or docs. Write it again and end your turn." ;;
+  esac
+  run_agent "$msg" --continue
+done
 [ -f "$WT/.factory/gate.json" ] && cp "$WT/.factory/gate.json" "$FACTORY_LOGS/$NAME.gate.json"
 
 # An issue the agent neither closed nor handed over must not be retried forever.
