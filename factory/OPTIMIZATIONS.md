@@ -100,7 +100,7 @@ status line must be written exactly as shown, because the job runner parses it.
   benchmark; nothing more can be gained within the idea. Code not merged.
 
 ## OPT-003: Hand the conformer QP to OSQP without rebuilding it through cvxpy
-- **Status:** open
+- **Status:** rejected
 - **Where:** src/qfit/solvers.py, `solve_qp`
 - **Evidence:** Scout 2026-12-10, cProfile of `--stages residues`: of the 45
   QP solves, cvxpy's canonicalization costs 9.4 s in
@@ -124,4 +124,17 @@ status line must be written exactly as shown, because the job runner parses it.
   bit for bit) and the same weight/objective post-processing; a different row
   order or scaling changes the ADMM iterates and can change which conformers
   survive.
-- **Result:**
+- **Result:** Rejected. Gate 2026-12-12, median of 3 runs, main -> branch:
+  `residues` 489.60 s -> 476.01 s, `overhead` 3.33 s -> 4.07 s, `segment`
+  7.89 s -> 7.91 s, total 500.73 s -> 487.30 s (2.7% faster), below the
+  required 5%; the gate also flagged `overhead` as slower (branch runs 3.34,
+  4.07 and 6.83 s; that stage does not solve QPs). `solve_qp` built the
+  upper-triangular CSC `P`, `q`, `A`, `l`, `u` itself and called
+  `osqp.OSQP().setup/solve` with cvxpy's settings, falling back to cvxpy when
+  OSQP did not report "solved"; arrays, weights and objective matched cvxpy
+  bit for bit, the output model was identical and tests passed (220 passed,
+  0 failed). Note for anyone retrying: `prob.value` is not OSQP's `obj_val`
+  but the objective re-evaluated at the solution. As predicted, the change
+  removes only the ~13 s of wrapper cost; the OSQP iterations are untouched,
+  so nothing more can be gained within the idea. Code not merged.
+
