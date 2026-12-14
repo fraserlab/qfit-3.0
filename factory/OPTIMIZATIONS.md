@@ -138,3 +138,103 @@ status line must be written exactly as shown, because the job runner parses it.
   removes only the ~13 s of wrapper cost; the OSQP iterations are untouched,
   so nothing more can be gained within the idea. Code not merged.
 
+
+## OPT-004: Bundle the remaining exact savings outside the QP/MIQP solvers
+- **Status:** open
+- **Where:** src/qfit/qfit.py, `_UniqueCoordinateSet.add` (A);
+  src/qfit/relabel.py, `Relabeller.SimulatedAnnealing` (B);
+  src/qfit/samplers.py, `BackboneRotator.__call__`, called from
+  `NullSpaceOptimizer.target_and_gradient` in src/qfit/backbone.py (C);
+  src/qfit/xtal/legacy_transformer.py, `Transformer._coor_to_grid_coor`, and
+  src/qfit/qfit.py, `_BaseQFit._convert` (D);
+  src/qfit/structure/base_structure.py, `BaseStructure.set_crystal_symmetry`
+  with src/qfit/xtal/spacegroups.py, `SpaceGroup.from_symbol` (E)
+- **Evidence:** Scout 2026-12-14. Full benchmark without the profiler, with
+  wall-clock timers around the functions named here: `residues` 481.9 s,
+  `overhead` 3.5 s, `segment` 8.2 s, total 493.6 s, so the gate's 5% is 24.7 s.
+  `solve_qp` (265.8 s) and `solve_miqp` (147.9 s) are 85.8% of `residues`;
+  cProfile of `--stages residues` (498.9 s) puts 223.5 s inside OSQP's solve,
+  24.0 s in its setup and 148.1 s inside SCIP. That time is solver iterations
+  (a 2,583-variable QP from PHE69 runs 3,900 OSQP iterations at 6.5 ms plus
+  three refactorizations of about 2 s), so it cannot be reduced without
+  changing the iterates. What is left outside the solvers is spread over
+  hot spots that are each below 5% of the total, which is why this entry is a
+  bundle; every part is a separate, independent change:
+  - A: `add` is still 15.9 s (130,401 calls; 16.7 s cumulative, 11.8 s own
+    under cProfile), the largest non-solver item, 3.3% of `residues`. For
+    TYR167 the 38,475 recorded calls take 5.11 s.
+  - B: `SimulatedAnnealing` is 6.2 s of the 8.2 s `segment` stage (10 chains x
+    10,000 steps; 11.1 s of 13.8 s under cProfile). The stitched benchmark
+    model has 4 multiconformer residues out of 227, and a step only does
+    something if one of its 5 random residues is multiconformer: 8,844
+    shuffles in 100,000 steps, so over 90% of the steps copy the permutation,
+    rebuild the clusters and recompute an unchanged energy.
+  - C: `_sample_backbone` is 8.2 s (0.5-0.9 s for every residue), of which
+    7.4 s is 70,610 `BackboneRotator.__call__` calls: each
+    `target_and_gradient` (2,428 calls) runs the rotator 29 times for a
+    central-difference gradient, and every run rebuilds all 13 rotation
+    matrices (913,696 `Rz` calls) and re-rotates the whole segment although
+    only one torsion differs from the previous run.
+  - D: `_convert` is 17.9 s for 59,438 conformers. Under cProfile (20.2 s),
+    `np.allclose(self.xmap.origin, 0)` inside `_coor_to_grid_coor` is 2.7 s
+    (118,889 calls, once per mask and once per density of every conformer),
+    and the boolean-mask extraction `density[mask]` is most of `_convert`'s
+    2.5 s own time.
+  - E: `_iter_chain_segments` is 3.9 s (0.35 s for every residue, rebuilding
+    all residues and segments of the chain). Each of those objects runs
+    `set_crystal_symmetry`, which builds a new `UnitCell` and looks the space
+    group up in cctbx again: 36,795 `sgtbx...type()` calls, 1.8 s, in the
+    `residues` profile, and 6,101 calls, 0.9 s, in a profile of
+    `--stages overhead segment`.
+- **Idea:** A: keep the accepted conformers in a dict keyed by the grid cell of
+  their last atom (cell edge `cutoff * sqrt(natoms)` with the existing 1e-9
+  margin and a little extra) and run the existing full-row RMSD expression
+  only on the rows in the 27 cells around the candidate; rows elsewhere are
+  exactly the ones the current first early-exit step discards. Keep the
+  NaN/inf and differing-atom-count paths as they are. B: draw the 5 random
+  residue indices as now, and if none of them is multiconformer go straight
+  to the next step. C: inside one `target_and_gradient` call, cache the
+  combined rotation matrix per (torsion index, exact torsion value) and the
+  coordinates after each rotation, and restart from the last unchanged
+  state. D: evaluate the origin test once per transformer, and extract masked
+  values with precomputed flat indices. E: memoize `SpaceGroup.from_symbol`
+  (or the `UnitCell` built per crystal symmetry) so sub-structures share it.
+- **Expected gain:** A: 14-15 s on `residues` (a prototype replaying the
+  recorded TYR167 calls took 0.41 s where the current code took 5.11 s).
+  B: about 5.5 s on `segment`. C: about 4.5 s, D: about 3 s, E: 2-3 s on
+  `residues` (E also about 0.5 s on `overhead` + `segment`). C, D and E are
+  estimates from call counts, not prototypes. Together about 30 s, 6% of the
+  total, which leaves little margin over the gate's 5%. If the margin is too
+  thin, the two changes that were rejected only for being below 5% on their
+  own, OPT-002 (gate: 10.45 s) and OPT-003 (gate: 13.43 s), can be added:
+  the gate found both output-identical, their hot spots are still there
+  (`_radial_density` 14.3 s, `get_problem_data` 13.1 s in this run), they
+  touch code no part of this entry touches, and their Result notes describe
+  the implementations. That is the only thing different from when they were
+  rejected: they would land as part of a change that clears the threshold.
+  With them the estimate is about 54 s, 11%. Parts A, C, D and E are per
+  conformer or per residue and carry over to whole-protein runs. B does not
+  carry over well: the share of skippable steps is `(1 - f)**5` for a
+  fraction `f` of multiconformer residues, so it is 90% here but under 20%
+  once a third of the residues are multiconformer.
+- **Output risk:** A: the accept/reject decision is made by the unchanged
+  expression on a subset of rows, and each row's RMSD does not depend on
+  which other rows are evaluated; the prototype matched the current code on
+  all 38,475 TYR167 calls (17,100 accepted, 0 mismatches). The cell edge must
+  not be smaller than the bound, or a row within the cutoff could be missed.
+  B: when no multiconformer residue is drawn, the trial permutation equals
+  the current one, the recomputed energies are bit-identical, the step is
+  accepted by the first half of the `or` (so `prng.uniform()` is not called)
+  and nothing changes; the random stream stays the same as long as the
+  `integers` call is still made every step. C: reuse is exact only if the
+  cache key is the exact float (the loop's `+= delta`, `-= 2 * delta`,
+  `+= delta` does not always restore a torsion bit for bit) and the cached
+  matrix is the same `forward @ Rz(t) @ backward` product; any reordering of
+  the arithmetic can move the L-BFGS-B path and with it every backbone
+  conformer. D: the origin must really be constant for the transformer's
+  lifetime, and `take` with flat indices returns the same values in the same
+  order as boolean indexing. E: a shared `SpaceGroup`/`UnitCell` must not be
+  mutated by any holder (`UnitCell.set_space_group` replaces, check that
+  nothing edits `symop_list` in place). Drop any part that cannot be shown
+  identical rather than weakening it.
+- **Result:**
