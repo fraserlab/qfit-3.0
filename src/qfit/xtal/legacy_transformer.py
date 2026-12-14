@@ -144,6 +144,11 @@ class FFTTransformer:
         self._transformer.initialize()
         if b_add is not None:
             self.structure.b = b_original
+            # The tables were deliberately built with b_add included; mark
+            # them as current so that density() does not rebuild them.
+            self._transformer._table_b = np.array(
+                self.structure.b, dtype=np.float64
+            )
 
     def initialize(self):
         self._transformer.initialize()
@@ -173,6 +178,9 @@ _RADIAL_DENSITY_CACHE_SIZE = 20000
 class Transformer:
     """Transform a structure to a density."""
 
+    # Upper bound on memoized radial density tables (about 3 kB each).
+    _TABLE_CACHE_MAX = 8192
+
     def __init__(
         self,
         structure,
@@ -200,6 +208,9 @@ class Transformer:
             self._asf = ATOM_STRUCTURE_FACTORS
 
         self._initialized = False
+        self._derivative = False
+        self._table_b = None
+        self._table_cache = {}
 
         if not simple and smax is None and self.xmap.resolution.high is not None:
             self.smax = 1 / (2 * self.xmap.resolution.high)
@@ -268,21 +279,24 @@ class Transformer:
             self.mask(rmax=rmax, value=0.0)
 
     def initialize(self, derivative=False):
-        self.radial_densities = []
-        for n in range(self.structure.natoms):
-            if self.simple:
-                rdens = self._simple_radial_density(
-                    self.structure.e[n], self.structure.b[n]
-                )[1]
-            else:
-                rdens = self._radial_density(self.structure.e[n], self.structure.b[n])[1]
-            self.radial_densities.append(rdens)
-        self.radial_densities = np.ascontiguousarray(self.radial_densities)
+        """Build the per-atom radial density lookup tables.
+
+        The tables depend on each atom's element and B-factor, so they are
+        only valid for the B-factors the structure has at this moment;
+        density() rebuilds them when it finds that structure.b has changed.
+        """
+        self._derivative = derivative
+        elements = list(self.structure.e)
+        bfactors = np.array(self.structure.b, dtype=np.float64)
+        self.radial_densities = np.ascontiguousarray(
+            [self._radial_density_table(e, b) for e, b in zip(elements, bfactors)]
+        )
+        self._table_b = bfactors
 
         if derivative:
             self.radial_derivatives = np.zeros_like(self.radial_densities)
             if self.simple:
-                for n, (e, b) in enumerate(zip(self.structure.e, self.structure.b)):
+                for n, (e, b) in enumerate(zip(elements, bfactors)):
                     self.radial_derivatives[n] = self._simple_radial_derivative(e, b)[1]
             else:
                 # self.radial_derivatives[n] = self.radial_derivative(e, b)[1]
@@ -292,10 +306,35 @@ class Transformer:
 
         self._initialized = True
 
-    def density(self):
-        """Transform structure to a density in a xmap."""
+    def _radial_density_table(self, element, bfactor):
+        """Radial density of one atom, memoized on (element, B-factor).
+
+        Conformers of one residue share most of their B-factors, and the
+        integration in _radial_density is expensive, so each distinct
+        (element, B) pair is computed once per transformer.
+        """
+        key = (element, float(bfactor))
+        table = self._table_cache.get(key)
+        if table is None:
+            if self.simple:
+                table = self._simple_radial_density(element, bfactor)[1]
+            else:
+                table = self._radial_density(element, bfactor)[1]
+            if len(self._table_cache) >= self._TABLE_CACHE_MAX:
+                self._table_cache.clear()
+            self._table_cache[key] = table
+        return table
+
+    def _refresh_radial_densities(self):
+        """Rebuild the lookup tables if structure.b changed since they were built."""
         if not self._initialized:
             self.initialize()
+        elif not np.array_equal(self.structure.b, self._table_b):
+            self.initialize(derivative=self._derivative)
+
+    def density(self):
+        """Transform structure to a density in a xmap."""
+        self._refresh_radial_densities()
 
         self._coor_to_grid_coor()
         lmax = np.asarray(

@@ -1,0 +1,90 @@
+[
+ {
+  "transformer": "qfit",
+  "residue": "GLU113",
+  "n_grid_points": 889,
+  "n_models_in": 5,
+  "n_valid_after_redundancy_filter": 5,
+  "models": [
+   {
+    "b_multiplier": 1.0,
+    "mean_b": 27.68333333333333,
+    "density_peak": 2.591413087573651,
+    "l2_distance_to_x1.0": 0.0,
+    "max_abs_diff_to_x1.0": 0.0
+   },
+   {
+    "b_multiplier": 1.3,
+    "mean_b": 35.98833333333333,
+    "density_peak": 2.0932171019754326,
+    "l2_distance_to_x1.0": 5.024869847043928,
+    "max_abs_diff_to_x1.0": 0.5306978770784705
+   },
+   {
+    "b_multiplier": 1.5,
+    "mean_b": 41.525000000000006,
+    "density_peak": 1.8445754134312045,
+    "l2_distance_to_x1.0": 7.581308454681507,
+    "max_abs_diff_to_x1.0": 0.7807476013165586
+   },
+   {
+    "b_multiplier": 0.9,
+    "mean_b": 24.915000000000003,
+    "density_peak": 2.8019955754110377,
+    "l2_distance_to_x1.0": 2.124264364835394,
+    "max_abs_diff_to_x1.0": 0.23716921762801402
+   },
+   {
+    "b_multiplier": 0.5,
+    "mean_b": 13.841666666666665,
+    "density_peak": 4.129093549972318,
+    "l2_distance_to_x1.0": 14.596554597577923,
+    "max_abs_diff_to_x1.0": 1.712425582102291
+   }
+  ]
+ },
+ {
+  "transformer": "cctbx",
+  "residue": "GLU113",
+  "n_grid_points": 1091,
+  "n_models_in": 5,
+  "n_valid_after_redundancy_filter": 5,
+  "models": [
+   {
+    "b_multiplier": 1.0,
+    "mean_b": 27.68333333333333,
+    "density_peak": 2.6483850396869384,
+    "l2_distance_to_x1.0": 0.0,
+    "max_abs_diff_to_x1.0": 0.0
+   },
+   {
+    "b_multiplier": 1.3,
+    "mean_b": 35.98833333333333,
+    "density_peak": 2.056113887844848,
+    "l2_distance_to_x1.0": 5.271125164925192,
+    "max_abs_diff_to_x1.0": 0.5922711518420902
+   },
+   {
+    "b_multiplier": 1.5,
+    "mean_b": 41.525000000000006,
+    "density_peak": 1.7877177120434284,
+    "l2_distance_to_x1.0": 7.934265658066788,
+    "max_abs_diff_to_x1.0": 0.86066732764351
+   },
+   {
+    "b_multiplier": 0.9,
+    "mean_b": 24.915000000000003,
+    "density_peak": 2.9256088873240396,
+    "l2_distance_to_x1.0": 2.2536398799769195,
+    "max_abs_diff_to_x1.0": 0.2772238476371012
+   },
+   {
+    "b_multiplier": 0.5,
+    "mean_b": 13.841666666666665,
+    "density_peak": 4.973659860170167,
+    "l2_distance_to_x1.0": 16.11089953733416,
+    "max_abs_diff_to_x1.0": 2.3252748204832283
+   }
+  ]
+ }
+]
