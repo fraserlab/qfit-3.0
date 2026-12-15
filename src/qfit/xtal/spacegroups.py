@@ -1,7 +1,7 @@
 """Symmetry operations as functions on vectors or arrays."""
 
 import numpy as np
-from cctbx.sgtbx import space_group_info
+from cctbx.sgtbx import space_group, space_group_info
 
 from libtbx.utils import Sorry
 
@@ -69,6 +69,7 @@ class SpaceGroup:
         crystal_system=None,
         pdb_name=None,
         symop_list=None,
+        hall_symbol=None,
     ):
         self.number = number
         self.num_sym_equiv = num_sym_equiv
@@ -78,6 +79,9 @@ class SpaceGroup:
         self.crystal_system = crystal_system
         self.pdb_name = pdb_name
         self.symop_list = symop_list
+        # The number names the space-group type only. The Hall symbol also
+        # fixes the setting (P 2 21 21 and P 21 21 2 are both number 18).
+        self.hall_symbol = hall_symbol
 
     def __repr__(self):
         return '"' + self.short_name + '"'
@@ -165,21 +169,29 @@ class SpaceGroup:
             short_name=str(cctbx_space_group_info).replace(" ", ""),
             point_group_name=f"PG{point_group_type}",
             crystal_system=group.crystal_system().upper(),
-            pdb_name=str(space_group_info),
+            pdb_name=str(cctbx_space_group_info),
             symop_list=symops,
+            hall_symbol=cctbx_space_group_info.type().hall_symbol(),
         )
 
     def to_cctbx(self):
-        return space_group_info(self.number)
+        """Return the cctbx space_group_info, in the setting of this group."""
+        if self.hall_symbol is None:
+            # Built by hand without a Hall symbol: only the standard setting
+            # of the space-group number can be recovered.
+            return space_group_info(self.number)
+        return space_group_info(group=space_group(self.hall_symbol))
 
     def as_cctbx_group(self):
         return self.to_cctbx().group()
 
 
 def getSpaceGroup(name):
-    """Returns the SpaceGroup instance for the given name. If the space group
-    is not found, return the P1 space group as default.
+    """Returns the SpaceGroup instance for the given name or number. A
+    SpaceGroup instance is returned as it is, so that its setting is kept.
     """
+    if isinstance(name, SpaceGroup):
+        return name
     try:
         return SpaceGroup.from_symbol(name)
     except RuntimeError as e:

@@ -1,0 +1,5 @@
+code,input_setting,S_from_qfit_log,k_from_qfit_log,multiconformer_residues_of_7,conformers_total
+before,P 2 21 21,0.06,1.41,6,13
+before,P 21 21 2,0.34,0.1,0,7
+after,P 2 21 21,0.34,0.1,0,7
+after,P 21 21 2,0.34,0.1,0,7
