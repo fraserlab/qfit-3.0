@@ -276,9 +276,14 @@ class XMap(_BaseVolume):
 
     def _expand_to_p1_non_symmetric(self):
         """
-        Old qFit implementation of symmetry expansion - this is still run
-        by default when the old transformer is selected, whether or not the
-        map fills a P1 box already.
+        Old qFit implementation of symmetry expansion. It is run for maps
+        that do not cover the unit cell, and for complete maps only on
+        request (--expand-to-p1).
+
+        The expansion is not exact: transformed grid indices are truncated
+        and the last symmetry operation overwrites the others, so density
+        moves by up to one voxel wherever a symmetry operation does not map
+        grid points onto grid points.
         """
         shape = self.unit_cell.abc / self.grid_parameters.voxelspacing
         shape = np.round(shape).astype(int)[::-1]
@@ -306,10 +311,13 @@ class XMap(_BaseVolume):
         """
         Perform space group symmetry expansion to fill in density values for
         the entire unit cell.
+
+        Args:
+            expand_to_p1 (bool): True runs the expansion even when the map
+                already covers the unit cell, which only rewrites it (and
+                not exactly, see _expand_to_p1_non_symmetric). Otherwise a
+                complete map is returned unchanged.
         """
-        # TODO experiment with the effect of running the expansion; to
-        # completely reproduce the original behavior of qfit-3.0 we
-        # need to also run extend_to_p1 even if the map is already complete
         if self.is_canonical_unit_cell() and expand_to_p1 != True:
             logger.info("Skipping map extension")
             return self
