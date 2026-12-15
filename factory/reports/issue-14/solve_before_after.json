@@ -1,0 +1,31 @@
+{
+  "method": "mamba 2.5.0 `create --dry-run` of the environment.yml specs against conda-forge on 2026-12-14; no environment was created or modified. PyPI/conda-forge dependency metadata read directly.",
+  "metadata": {
+    "pypi_cvxpy_numpy_requirement": {
+      "1.6.7": "numpy>=1.21.6",
+      "1.7.5": "numpy>=1.22.4",
+      "1.8.0": "numpy>=2.0.0",
+      "1.8.1": "numpy>=2.0.0"
+    },
+    "conda_forge_cvxpy_base_numpy_requirement": {
+      "1.6.7": "numpy >=1.19,<3 (py39) / >=1.21,<3 (py310) / >=1.23,<3 (py311+)",
+      "1.8.2": "numpy >=1.23,<3 (builds named np2py3xx; the NumPy 2 floor is missing)"
+    },
+    "conda_forge_pyscipopt_5.1.1": "scip >=9.1.0,<10.0a0; builds for python 3.8-3.12 on osx-arm64 and linux-64"
+  },
+  "solve_osx_arm64": {
+    "before (cvxpy unpinned, no pyscipopt)": {
+      "python": "3.12.16", "numpy": "1.26.4", "cvxpy-base": "1.8.2 np2py312h60fbb24_0", "scip": "9.1.0", "pyscipopt": null
+    },
+    "after, python>=3.9": {"python": "3.12.16", "numpy": "1.26.4", "cvxpy-base": "1.6.7", "scip": "9.1.0", "pyscipopt": "5.1.1"},
+    "after, python=3.9":  {"python": "3.9.23",  "numpy": "1.26.4", "cvxpy-base": "1.6.7", "scip": "9.1.0", "pyscipopt": "5.1.1"},
+    "after, python=3.10": {"python": "3.10.22", "numpy": "1.26.4", "cvxpy-base": "1.6.7", "scip": "9.1.0", "pyscipopt": "5.1.1"},
+    "after, python=3.11": {"python": "3.11.18", "numpy": "1.26.4", "cvxpy-base": "1.6.7", "scip": "9.1.0", "pyscipopt": "5.1.1"},
+    "after, python=3.12": {"python": "3.12.16", "numpy": "1.26.4", "cvxpy-base": "1.6.7", "scip": "9.1.0", "pyscipopt": "5.1.1"},
+    "python=3.13": "unsolvable both before and after (not caused by this change)"
+  },
+  "solve_linux_64_cross_platform": {
+    "note": "Solved from macOS without the __glibc virtual package, so the solver was limited to older builds; shows the specs are satisfiable, not what a Linux host would pick.",
+    "after, python 3.9-3.12": {"numpy": "1.26.4", "cvxpy-base": "1.5.2", "scip": "9.1.0", "pyscipopt": "5.1.1"}
+  }
+}

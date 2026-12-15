@@ -58,9 +58,12 @@ Note: If you encounter difficulties installing on an M1 Mac, you may try the fol
 If you prefer to manage your environments using other methods, qFit has the following prerequisites:
 
 * [Python 3.9+](https://python.org)
-* [numpy](https://numpy.org)
+* [numpy](https://numpy.org) 1.x (`>=1.20,<2`)
 * [scipy](https://scipy.org)
-* [cvxpy](https://www.cvxpy.org)
+* [cvxpy](https://www.cvxpy.org) `<1.7` (cvxpy 1.8 and later require NumPy 2)
+* [SCIP](https://www.scipopt.org) with its Python bindings, [pyscipopt](https://github.com/scipopt/PySCIPOpt) `>=5.1.1`
+
+The full list, with version ranges, is in `environment.yml`.
 
 Once dependencies are installed, you can clone the qFit source, and install to your env as above.
 

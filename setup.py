@@ -27,7 +27,7 @@ def main():
     install_requires = [
         "numpy>=1.20,<2",
         "scipy>=1.0",
-        "cvxpy",
+        "cvxpy<1.7",
         "pyscipopt>=5.1.1",
         "pandas>=1.2",
         "pyparsing>=2.2.0",
