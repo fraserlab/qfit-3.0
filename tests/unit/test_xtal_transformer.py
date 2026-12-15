@@ -305,3 +305,74 @@ class TestTransformerBenchmark(TransformerUnitBase):
         t_elapsed = t2 - t1
         assert t_elapsed < self.T_MAX, \
             f"Transformer.get_conformers_densities(): {t_elapsed:.3f} seconds"
+
+
+class TestLegacyTransformerOriginCheck(UnitBase):
+
+    def test_origin_is_zero_matches_allclose(self):
+        # _coor_to_grid_coor tested np.allclose(xmap.origin, 0) on every call
+        from types import SimpleNamespace
+        from qfit.xtal.legacy_transformer import Transformer
+        transformer = Transformer.__new__(Transformer)
+        origins = [
+            np.zeros(3), np.array([0.0, 0.0, 1e-8]), np.array([1e-8, -1e-8, 0]),
+            np.array([0.0, np.nextafter(1e-8, 1), 0.0]),
+            np.array([-np.nextafter(1e-8, 1), 0.0, 0.0]),
+            np.array([1.0, 0.0, 0.0]), np.array([0.0, -12.5, 3.0]),
+            np.array([np.nan, 0.0, 0.0]), np.array([0.0, np.inf, 0.0]),
+            np.array([0.0, 0.0, -np.inf]), np.array([-0.0, 5e-324, -5e-324]),
+            # other kinds of origin go to np.allclose itself
+            np.zeros(3, dtype=np.float32), np.array([0, 0, 1]), (0, 0, 0),
+            [0.0, 2.0, 0.0], np.zeros((1, 3)), np.float64(0.0),
+        ]
+        for origin in origins:
+            transformer.xmap = SimpleNamespace(origin=origin)
+            result = transformer._origin_is_zero()
+            assert bool(result) == bool(np.allclose(origin, 0)), origin
+        # the origin is read on every call, not remembered
+        transformer.xmap = SimpleNamespace(origin=np.zeros(3))
+        assert transformer._origin_is_zero()
+        transformer.xmap.origin[1] = 4.0
+        assert not transformer._origin_is_zero()
+
+
+class TestConvertMaskedValues(UnitBase):
+
+    def test_models_match_boolean_mask_extraction(self):
+        # _convert takes the masked grid points of each density by flat
+        # index; this must give what density[mask] gave
+        from types import SimpleNamespace
+        from qfit.qfit import _BaseQFit
+        rng = np.random.default_rng(0)
+        shape = (7, 9, 11)
+        mask = rng.random(shape) < 0.3
+        target = rng.normal(size=shape)
+        densities = [rng.normal(size=shape) for _ in range(4)]
+        # one density that is not C-contiguous
+        densities.append(np.asfortranarray(rng.normal(size=shape)))
+        densities.append(rng.normal(size=shape[::-1]).T)
+        nconf = len(densities)
+
+        class _Transformer:
+            def get_conformers_mask(self, coor_set, rmask):
+                return mask
+
+            def get_conformers_densities(self, coor_set, b_set):
+                yield from densities
+
+        for bulk in (0.3, -10.0):
+            fake = SimpleNamespace(
+                _coor_set=[np.zeros((2, 3))] * nconf,
+                _bs=[np.zeros(2)] * nconf,
+                _occupancies=[1.0] * nconf,
+                _transformer=_Transformer(),
+                _rmask=1.0,
+                xmap=SimpleNamespace(array=target),
+                options=SimpleNamespace(bulk_solvent_level=bulk),
+            )
+            _BaseQFit._convert(fake)
+            assert np.array_equal(fake._target, target[mask])
+            expected = np.array([np.maximum(d[mask], bulk) for d in densities])
+            assert fake._models.dtype == expected.dtype
+            assert np.array_equal(fake._models, expected)
+

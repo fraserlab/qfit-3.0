@@ -189,3 +189,49 @@ class TestBackboneRotatorEquivalence(UnitBase):
             rest_orig = original.extract(np.setdiff1d(np.arange(original.natoms),
                                                       sub._numpy_selection))
             assert np.array_equal(rest.coor, rest_orig.coor)
+
+    def test_repeated_calls_match_fresh_rotator(self):
+        # A rotator reuses the rotations of its previous call; every call
+        # must still give what a new rotator gives for the same torsions.
+        for pdb_name in ("GNNAFNS_single.pdb", "AKA_single.pdb"):
+            s = Structure.fromfile(op.join(self.DATA, pdb_name)).reorder()
+            seg = s.chains[0].conformers[0].segments[0]
+            sub = seg[1:len(seg)] if len(seg) > 3 else seg
+            rotator = BackboneRotator(sub)
+            starting = sub.coor
+            rng = np.random.default_rng(1)
+            calls = []
+            # the central-difference pattern of NullSpaceOptimizer
+            for torsions in (np.zeros(rotator.ndofs),
+                             rng.uniform(-5, 5, rotator.ndofs)):
+                calls.append(torsions.copy())
+                tmp = torsions.copy()
+                for n in range(tmp.size):
+                    tmp[n] += 1e-4
+                    calls.append(tmp.copy())
+                    tmp[n] -= 2e-4
+                    calls.append(tmp.copy())
+                    tmp[n] += 1e-4
+            # the same torsions twice, changes at either end, zeros, NaN
+            calls.append(calls[-1].copy())
+            for index in (0, rotator.ndofs - 1, rotator.ndofs // 2):
+                changed = calls[-1].copy()
+                changed[index] = rng.uniform(-30, 30)
+                calls.append(changed)
+                zeroed = changed.copy()
+                zeroed[index] = 0.0
+                calls.append(zeroed)
+            broken = calls[-1].copy()
+            broken[1] = np.nan
+            calls += [broken, broken.copy(), calls[3].copy()]
+            for torsions in calls:
+                rotator(torsions)
+                new = sub.coor
+                sub.coor = starting
+                fresh = BackboneRotator(sub)
+                fresh(torsions)
+                assert np.array_equal(new, sub.coor, equal_nan=True)
+                assert np.array_equal(
+                    new, _reference_backbone_rotate(fresh, torsions),
+                    equal_nan=True)
+                sub.coor = starting

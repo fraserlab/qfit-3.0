@@ -212,8 +212,18 @@ class Transformer:
         self._grid_coor = np.zeros_like(structure_coor)
         self._grid_coor_rot = np.zeros_like(structure_coor)
 
+    def _origin_is_zero(self):
+        """Same answer as np.allclose(self.xmap.origin, 0), without its cost."""
+        origin = self.xmap.origin
+        if getattr(origin, "shape", None) != (3,) or origin.dtype != np.float64:
+            return np.allclose(origin, 0)
+        x, y, z = origin.tolist()
+        # allclose(a, 0) is |a| <= atol (1e-8) for every element; NaN and inf
+        # fail this comparison as they fail allclose.
+        return abs(x) <= 1e-8 and abs(y) <= 1e-8 and abs(z) <= 1e-8
+
     def _coor_to_grid_coor(self):
-        if np.allclose(self.xmap.origin, 0):
+        if self._origin_is_zero():
             coor = self.structure.coor
         else:
             coor = self.structure.coor - self.xmap.origin

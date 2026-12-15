@@ -58,6 +58,11 @@ class BackboneRotator(_BaseSampler):
                 for atoms in self._atoms_to_rotate
             ]
 
+        # State kept between calls, see __call__.
+        self._previous_torsions = None
+        self._states = [None] * self.ndofs
+        self._rotations = [None] * self.ndofs
+
     def __call__(self, torsions):
         assert len(torsions) == self.ndofs, \
             "Number of torsions should equal degrees of freedom"
@@ -65,20 +70,44 @@ class BackboneRotator(_BaseSampler):
         # We start with the last torsion as this is more efficient
         torsions = np.deg2rad(torsions[::-1])
 
-        # Rotate a copy of the coordinates and write the segment once, rather
-        # than reading and writing the structure for every torsion.
-        segment_coor = self._starting_coor.copy()
-        iterator = zip(torsions, self._origins, self._aligners,
-                       self._positions_to_rotate)
-        for torsion, origin, aligner, positions in iterator:
-            if torsion == 0.0:
-                continue
-            coor = segment_coor[positions]
-            coor -= origin
-            R = aligner.forward_rotation @ Rz(torsion) @ aligner.backward_rotation
-            coor = np.dot(coor, R.T)
-            coor += origin
-            segment_coor[positions] = coor
+        # The result depends only on the starting coordinates and the
+        # torsions, and callers such as the finite-difference gradient in
+        # NullSpaceOptimizer change one torsion at a time. So keep the
+        # coordinates after every rotation of the previous call and restart
+        # after the last rotation whose torsion, and all before it, are
+        # exactly (bit for bit) the same; likewise reuse a rotation matrix
+        # when its torsion is exactly the one it was built for.
+        start = 0
+        previous = self._previous_torsions
+        if previous is not None:
+            changed = np.flatnonzero(torsions != previous)
+            start = int(changed[0]) if changed.size else self.ndofs
+        self._previous_torsions = None
+        states = self._states
+        rotations = self._rotations
+        # Arrays in states are never modified, only replaced.
+        segment_coor = states[start - 1] if start else self._starting_coor
+        for n in range(start, self.ndofs):
+            torsion = torsions[n]
+            if torsion != 0.0:
+                origin = self._origins[n]
+                positions = self._positions_to_rotate[n]
+                coor = segment_coor[positions]
+                coor -= origin
+                cached = rotations[n]
+                if cached is not None and cached[0] == torsion:
+                    R = cached[1]
+                else:
+                    aligner = self._aligners[n]
+                    R = (aligner.forward_rotation @ Rz(torsion)
+                         @ aligner.backward_rotation)
+                    rotations[n] = (torsion, R)
+                coor = np.dot(coor, R.T)
+                coor += origin
+                segment_coor = segment_coor.copy()
+                segment_coor[positions] = coor
+            states[n] = segment_coor
+        self._previous_torsions = torsions
         self.segment.coor = segment_coor
 
 

@@ -161,9 +161,18 @@ class Relabeller:
             temperature = 273 * (1 - i / self.nSims)
             # Perturb the current solution (a list of lists of ints, so
             # copying the inner lists is a full copy):
-            tmpPerm = [list(elems) for elems in permutation]
             # Choose five random indices of residues to swap:
-            for x in self.prng.integers(len(tmpPerm), size=5):
+            indices = self.prng.integers(len(permutation), size=5)
+            if not any(permutation[x] for x in indices):
+                # Only single-conformer residues were drawn, so the trial
+                # permutation and its energies equal the current ones and the
+                # step is accepted without drawing from the generator. (A NaN
+                # energy fails that comparison, so it takes the long way.)
+                total = np.sum(energies)
+                if total >= total:
+                    continue
+            tmpPerm = [list(elems) for elems in permutation]
+            for x in indices:
                 # If the residue has a single conformer:
                 if not tmpPerm[x]:
                     continue
