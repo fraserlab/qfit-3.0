@@ -1,0 +1,95 @@
+{
+ "description": "qfit_protein on tests/data/GNNAFNS_single.pdb with Ser7 truncated to its N atom; map from GNNAFNS_multiconf.pdb at 1.5 A; -p 4. 'before' = origin/main bb52678, 'after' = this change.",
+ "residues_in_input": 7,
+ "residues_in_output_before": 5,
+ "residues_in_output_after": 7,
+ "residues": [
+  {
+   "residue": "A1",
+   "resn": "GLY",
+   "atoms_input": 4,
+   "atoms_before": 4,
+   "atoms_after": 4,
+   "altlocs_after": [
+    ""
+   ],
+   "same_atoms_before_and_after_ignoring_altloc_label": true,
+   "after_identical_to_input": true
+  },
+  {
+   "residue": "A2",
+   "resn": "ASN",
+   "atoms_input": 8,
+   "atoms_before": 8,
+   "atoms_after": 8,
+   "altlocs_after": [
+    ""
+   ],
+   "same_atoms_before_and_after_ignoring_altloc_label": true,
+   "after_identical_to_input": false
+  },
+  {
+   "residue": "A3",
+   "resn": "ASN",
+   "atoms_input": 8,
+   "atoms_before": 16,
+   "atoms_after": 16,
+   "altlocs_after": [
+    "A",
+    "B"
+   ],
+   "same_atoms_before_and_after_ignoring_altloc_label": true,
+   "after_identical_to_input": false
+  },
+  {
+   "residue": "A4",
+   "resn": "ALA",
+   "atoms_input": 5,
+   "atoms_before": 0,
+   "atoms_after": 5,
+   "altlocs_after": [
+    ""
+   ],
+   "same_atoms_before_and_after_ignoring_altloc_label": null,
+   "after_identical_to_input": true
+  },
+  {
+   "residue": "A5",
+   "resn": "PHE",
+   "atoms_input": 11,
+   "atoms_before": 22,
+   "atoms_after": 22,
+   "altlocs_after": [
+    "A",
+    "B"
+   ],
+   "same_atoms_before_and_after_ignoring_altloc_label": true,
+   "after_identical_to_input": false
+  },
+  {
+   "residue": "A6",
+   "resn": "ASN",
+   "atoms_input": 8,
+   "atoms_before": 16,
+   "atoms_after": 16,
+   "altlocs_after": [
+    "A",
+    "B"
+   ],
+   "same_atoms_before_and_after_ignoring_altloc_label": true,
+   "after_identical_to_input": false
+  },
+  {
+   "residue": "A7",
+   "resn": "SER",
+   "atoms_input": 1,
+   "atoms_before": 0,
+   "atoms_after": 1,
+   "altlocs_after": [
+    ""
+   ],
+   "same_atoms_before_and_after_ignoring_altloc_label": null,
+   "after_identical_to_input": true
+  }
+ ]
+}

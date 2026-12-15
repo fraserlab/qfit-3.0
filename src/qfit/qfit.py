@@ -1644,7 +1644,10 @@ class QFitSegment(_BaseQFit):
                 conformer = Structure.fromstructurelike(
                     rg.extract("altloc", (altloc, ""))
                 )
-                if is_single_calpha and is_single_oxygen:
+                # Only residues with alternate conformers need their backbones
+                # compared. A single-conformer residue may lack CA or O: one
+                # that could not be sampled is kept as it is in the input.
+                if naltlocs > 1 and is_single_calpha and is_single_oxygen:
                     mask = np.isin(conformer.name, ["CA", "O"])
                     if np.sum(mask) > 2:
                         logger.warning(

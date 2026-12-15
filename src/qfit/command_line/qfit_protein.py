@@ -230,7 +230,30 @@ class QFitProtein:
     def _get_partial_model_path(self, residue):
         return os.path.join(self.options.directory,
                             residue.shortcode,
-                            "multiconformer_residue.pdb")
+                            PARTIAL_MODEL_FNAME)
+
+    def _load_partial_model(self, residue):
+        """Return the sampled multiconformer for `residue`.
+
+        If sampling left no multiconformer_residue.pdb (the job raised, or
+        its worker died), the residue is kept as it is in the input, so
+        that the output model has every residue of the input.
+
+        Args:
+            residue: a residue of the input structure, as returned by
+                _select_residues_to_run.
+
+        Returns:
+            qfit.structure.Structure: the residue's conformer(s).
+        """
+        fname = self._get_partial_model_path(residue)
+        if os.path.exists(fname):
+            return Structure.fromfile(fname)
+        logger.warning(
+            f"[{residue.shortcode}] Couldn't find {fname}! "
+            "Keeping the input conformer of this residue."
+        )
+        return Structure.fromstructurelike(residue)
 
     def get_map_around_substructure(self, substructure):
         """Make a subsection of the map near the substructure.
@@ -428,14 +451,7 @@ class QFitProtein:
         if self.options.residue is not None:
             for residue in residues:
                 # Load the multiconformer_residue.pdb file
-                fname = self._get_partial_model_path(residue)
-                if not os.path.exists(fname):
-                    logger.warning(
-                        f"[{residue.shortcode}] Couldn't find {fname}! "
-                        "Will not be present in multiconformer_model.pdb!"
-                    )
-                    continue
-                residue_multiconformer = Structure.fromfile(fname)
+                residue_multiconformer = self._load_partial_model(residue)
                 fname = f'{residue.shortcode}_qFit_residue.{self.file_ext}'
                 residue_multiconformer.tofile(fname)
                 multiconformer_model = residue_multiconformer
@@ -454,14 +470,7 @@ class QFitProtein:
                     continue
 
                 # Load the multiconformer_residue.pdb file
-                fname = self._get_partial_model_path(residue)
-                if not os.path.exists(fname):
-                    logger.warning(
-                        f"[{residue.shortcode}] Couldn't find {fname}! "
-                        "Will not be present in multiconformer_model.pdb!"
-                    )
-                    continue
-                residue_multiconformers.append(Structure.fromfile(fname))
+                residue_multiconformers.append(self._load_partial_model(residue))
 
             if non_rotameric:
                 self.hetatms = self.hetatms.combine(*non_rotameric)
@@ -503,6 +512,10 @@ class QFitProtein:
         fname = self._get_output_model_path(f"{self.pdb}multiconformer_model2")
         multiconformer.tofile(fname, self.structure.crystal_symmetry)
         return multiconformer
+
+# Per-residue result, in the residue's own directory. Written by
+# QFitRotamericResidue.tofile() and by the fallbacks in _run_qfit_residue.
+PARTIAL_MODEL_FNAME = "multiconformer_residue.pdb"
 
 # Worker processes are recycled after this many residues, to bound the
 # effect of any memory leak. Each restart costs a few seconds (imports and
@@ -632,9 +645,11 @@ def _run_qfit_residue(residue, structure, xmap, options, logqueue,
         return structure_resi
 
     # Exit early if we have already run qfit for this residue
+    # This must be the file that QFitRotamericResidue.tofile() writes and
+    # that QFitProtein._get_partial_model_path() reads back.
     fname = os.path.join(options.directory,
                          residue.shortcode,
-                         "multiconformer_model.pdb")
+                         PARTIAL_MODEL_FNAME)
     if os.path.exists(fname):
         logger.info(
             f"Residue {residue.shortcode}: {fname} already exists, using this checkpoint."
@@ -709,12 +724,14 @@ def _run_qfit_residue(residue, structure, xmap, options, logqueue,
     try:
         qfit = QFitRotamericResidue(residue, structure_new, xmap, options)
         qfit.run()
-    except RuntimeError as e:
+    except Exception as e:
+        # Any failure, not only the RuntimeErrors qFit raises itself: e.g. a
+        # neighbour with an incomplete backbone gives an IndexError.
         tb = "".join(traceback.format_exception(e.__class__, e, e.__traceback__))
         identifier = getattr(qfit, "identifier", residue.shortcode)
         logger.warning(
             f"[{identifier}] "
-            f"Unable to produce an alternate conformer. "
+            f"Unable to produce an alternate conformer ({e.__class__.__name__}). "
             f"Using deposited conformer A for this residue."
         )
         logger.info(
