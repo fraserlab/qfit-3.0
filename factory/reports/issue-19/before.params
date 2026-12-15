@@ -1,0 +1,13 @@
+refinement {
+  refine {
+    occupancies {
+      constrained_group {
+        selection = altid B and ((chain A and resseq 2) or (chain A and resseq 3))
+             }
+      constrained_group {
+        selection = altid A and ((chain A and resseq 2) or (chain A and resseq 3))
+             }
+   }
+ }
+}
+

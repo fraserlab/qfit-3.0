@@ -1,7 +1,6 @@
 #!/usr/bin/env python
 
 import argparse
-import os
 
 from qfit.structure import Structure
 from qfit.structure.rotamers import ROTAMERS
@@ -15,56 +14,100 @@ def parse_args():
     return parser.parse_args()
 
 
-def create_refine_restraints(multiconformer):
+def find_occupancy_groups(multiconformer):
+    """Finds the segments whose altloc occupancies have to sum to one.
+
+    A segment is a run of consecutive amino-acid residues of one chain that
+    have more than one backbone conformer (more than one CA atom) and the same
+    set of altlocs. It ends at a single-conformer residue, at a residue that
+    is not an amino acid, where the set of altlocs changes, and at the end of
+    the chain. Ending it where the altlocs change keeps every residue of a
+    segment in every selection of its group; a residue that lacked one of the
+    altlocs would otherwise be constrained to sum to less than one.
+
+    Args:
+        multiconformer: The multiconformer Structure.
+
+    Returns:
+        One (altlocs, residues) tuple per segment, in file order. altlocs is
+        the sorted tuple of altloc labels and residues the list of
+        (chain, resseq, icode) of the segment.
     """
-    For refinement, we need to create occupancy restraints for all residues in the same segment with the same altloc.
-    This function will go through the qFit output and create a constraint file to be fed into refinement
-    """
-    fname = os.path.join("qFit_occupancy.params")
-    f = open(fname, "w+")
-    f.write("refinement {\n")
-    f.write("  refine {\n")
-    f.write("    occupancies {\n")
-    resi_ = []
-    altloc_ = []
-    chain_ = []
+    groups = []
     for chain in multiconformer:
+        altlocs = None
+        residues = []
         for residue in chain:
-            if residue.resn[0] in ROTAMERS:
-                if len(residue.extract("name", "CA", "==").q) == 1:
-                    # if something exists in the list, print it
-                    if len(resi_) > 0:  # something exists and we should write it out
-                        for a in set(altloc_):
-                            # create a string from each value in the resi array
-                            # resi_str = ','.join(map(str, resi_))
-                            f.write("      constrained_group {\n")
-                            for l in range(0, len(resi_)):
-                                # make string for each residue and concat the strings together
-                                if l == 0:
-                                    resi_selection = f"((chain {chain_[0]} and resseq {resi_[l]})"  # first residue
-                                else:
-                                    resi_selection = (
-                                        resi_selection
-                                        + f" or (chain {chain_[0]} and resseq {resi_[l]})"
-                                    )
-                            f.write(
-                                f"        selection = altid {a} and {resi_selection})\n"
-                            )
-                            f.write("             }\n")
-                    resi_ = []
-                    altloc_ = []
-                    chain_ = []
-                else:
-                    for alt in list(set(residue.altloc)):
-                        # only append if it does not already exist in array
-                        if residue.resi[0] not in resi_:
-                            resi_.append(residue.resi[0])
-                        chain_.append(residue.chain[0])
-                        altloc_.append(alt[0])
-    f.write("   }\n")
-    f.write(" }\n")
-    f.write("}\n")
-    f.close()
+            residue_altlocs = None
+            if (
+                residue.resn[0] in ROTAMERS
+                and len(residue.extract("name", "CA", "==").q) > 1
+            ):
+                found = sorted({alt.strip() for alt in residue.altloc} - {""})
+                if len(found) > 1:
+                    residue_altlocs = tuple(found)
+            if residue_altlocs != altlocs:
+                if residues:
+                    groups.append((altlocs, residues))
+                altlocs = residue_altlocs
+                residues = []
+            if residue_altlocs is not None:
+                resseq, icode = residue.id
+                residues.append((residue.chain[0], resseq, icode))
+        if residues:
+            groups.append((altlocs, residues))
+    return groups
+
+
+def _quote(value):
+    """Returns a value for a Phenix selection, quoted if it is blank."""
+    value = str(value)
+    return value if value.strip() else f"'{value}'"
+
+
+def format_occupancy_params(groups):
+    """Formats segments as the occupancy constraints of phenix.refine.
+
+    phenix.refine constrains the occupancies of the selections within one
+    constrained_group to sum to one, so each segment becomes one group that
+    holds one selection per altloc.
+
+    Args:
+        groups: The segments, as returned by find_occupancy_groups.
+
+    Returns:
+        The text of the parameter file.
+    """
+    lines = ["refinement {", "  refine {", "    occupancies {"]
+    for altlocs, residues in groups:
+        # resid is resseq plus insertion code, so 52 and 52A stay distinct.
+        residue_selection = " or ".join(
+            f"(chain {_quote(chain)} and resid {resseq}{icode})"
+            for chain, resseq, icode in residues
+        )
+        lines.append("      constrained_group {")
+        for altloc in altlocs:
+            lines.append(
+                f"        selection = altid {altloc} and ({residue_selection})"
+            )
+        lines.append("      }")
+    lines += ["    }", "  }", "}"]
+    return "\n".join(lines) + "\n"
+
+
+def create_refine_restraints(multiconformer, fname="qFit_occupancy.params"):
+    """Writes the occupancy constraints for refinement of a qFit model.
+
+    The backbone conformers of a segment move together, so each altloc gets
+    one occupancy for the whole segment, and the occupancies of the altlocs of
+    a segment are constrained to sum to one.
+
+    Args:
+        multiconformer: The multiconformer Structure.
+        fname: Path of the parameter file to write.
+    """
+    with open(fname, "w") as f:
+        f.write(format_occupancy_params(find_occupancy_groups(multiconformer)))
 
 
 def main():
