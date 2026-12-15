@@ -13,7 +13,10 @@ from pathlib import Path
 import pytest
 
 SCRIPT = (
-    Path(__file__).resolve().parents[2] / "scripts" / "post" / "qfit_final_refine_xray.sh"
+    Path(__file__).resolve().parents[2]
+    / "scripts"
+    / "post"
+    / "qfit_final_refine_xray.sh"
 )
 
 SEP = "\x1f"
