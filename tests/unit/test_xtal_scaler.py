@@ -1,3 +1,4 @@
+import argparse
 import tempfile
 import copy
 import os.path as op
@@ -5,6 +6,7 @@ import os.path as op
 import numpy as np
 import pytest
 
+from qfit.command_line.common_options import load_and_scale_map
 from qfit.structure import Structure
 from qfit.utils.mock_utils import BaseTestRunner
 from qfit.xtal.scaler import MapScaler
@@ -82,6 +84,61 @@ class TestMapScaler(BaseTestRunner):
         assert cc_ns > 0.99
         assert s_ns == pytest.approx(s_std, abs=0.005)
         assert k_ns == pytest.approx(k_std, abs=0.005)
+
+    def _load_and_scale_map(self, pdb_file, mtz, expand_to_p1=None):
+        """Run load_and_scale_map with the options qfit_protein defaults to."""
+        options = argparse.Namespace(
+            map=mtz,
+            label="FWT,PHIFWT",
+            resolution=None,
+            transformer="qfit",
+            transformer_map_coeffs=None,
+            expand_to_p1=expand_to_p1,
+            scale=False,
+            scale_rmask=1.0,
+            em=False,
+            debug=False)
+        return load_and_scale_map(options, Structure.fromfile(pdb_file))
+
+    def _check_complete_map_is_kept(self, symbol, cell):
+        pdb_file = self._write_peptide_crystal(symbol, cell, [0, 1, 2])
+        mtz = self._create_fmodel(pdb_file, 1.5)
+        reference = XMap.fromfile(mtz, label="FWT,PHIFWT", transformer="qfit")
+        assert reference.is_canonical_unit_cell()
+        xmap = self._load_and_scale_map(pdb_file, mtz)
+        assert xmap.is_canonical_unit_cell()
+        assert xmap.shape == reference.shape
+        np.testing.assert_array_equal(xmap.array, reference.array)
+        # --no-expand-to-p1 is the same as the default
+        xmap_off = self._load_and_scale_map(pdb_file, mtz, expand_to_p1=False)
+        np.testing.assert_array_equal(xmap_off.array, reference.array)
+
+    def test_load_and_scale_map_keeps_complete_map(self):
+        """
+        A map computed from map coefficients covers the unit cell and must
+        reach qFit unchanged. It used to be re-expanded to P1 by default,
+        which moves density by up to a voxel when a symmetry operation does
+        not map grid points onto grid points.
+        """
+        # 2-fold screw axes along grid dimensions with an odd point count
+        self._check_complete_map_is_kept("P 21 21 21", (23.3, 27.1, 31.7))
+
+    def test_load_and_scale_map_keeps_complete_map_unaffected_grid(self):
+        """Same, on a grid that the symmetry maps onto itself."""
+        self._check_complete_map_is_kept("P 21 21 21", (22.0, 26.0, 30.0))
+
+    def test_load_and_scale_map_expand_to_p1_on_request(self):
+        """--expand-to-p1 still forces the (inexact) expansion."""
+        pdb_file = self._write_peptide_crystal(
+            "P 21 21 21", (23.3, 27.1, 31.7), [0, 1, 2])
+        mtz = self._create_fmodel(pdb_file, 1.5)
+        reference = XMap.fromfile(mtz, label="FWT,PHIFWT", transformer="qfit")
+        xmap = self._load_and_scale_map(pdb_file, mtz, expand_to_p1=True)
+        assert xmap.shape == reference.shape
+        assert xmap.array is not reference.array
+        cc = np.corrcoef(xmap.array.ravel(), reference.array.ravel())[0, 1]
+        # documents the damage the default no longer does
+        assert cc < 0.99
 
     def test_map_scaler_water_synthetic_data(self):
         transformer = "qfit"
