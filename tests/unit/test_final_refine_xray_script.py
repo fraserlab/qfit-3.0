@@ -47,13 +47,16 @@ echo 0
 }
 
 
-def _run_script(tmp_path, *, reduce_failure, ligand_cif):
+def _run_script(tmp_path, *, reduce_failure, ligand_cif, mtz_dump=None):
     bash = shutil.which("bash")
     if bash is None:
         pytest.skip("bash is not available")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for name, body in STUBS.items():
+    stubs = dict(STUBS)
+    if mtz_dump is not None:
+        stubs["phenix.mtz.dump"] = mtz_dump
+    for name, body in stubs.items():
         stub = bin_dir / name
         stub.write_text("#!/bin/bash\n" + body)
         stub.chmod(stub.stat().st_mode | stat.S_IXUSR)
@@ -183,3 +186,106 @@ esac
         line for line in log.read_text().splitlines() if "output.serial=3" in line
     ]
     assert len(rounds) == 1
+
+
+# Output of phenix.mtz.dump, in the layout of the real program.
+DUMP_HEAD = """\
+Processing: xtal.mtz
+Title: {title}
+Number of Miller indices: 43002
+Resolution range: 19.5909 1.80
+History:
+Crystal 1:
+  Dataset 1:
+    Number of columns: 6
+    label        #valid  %valid     min       max type
+    H             43002 100.00%  -37.00     36.00 H: index h,k,l
+    K             43002 100.00%    0.00     31.00 H: index h,k,l
+    L             43002 100.00%    0.00     36.00 H: index h,k,l
+    FOBS          43002 100.00%    0.00    468.94 F: amplitude
+    SIGFOBS       43002 100.00%    0.00     10.51 Q: standard deviation
+"""
+FLAG_ROW = "    {label}  43002 100.00%    0.00      1.00 I: integer\n"
+
+
+def _dump_stub(flag_label=None, title="phenix.cif_as_mtz"):
+    text = DUMP_HEAD.format(title=title)
+    if flag_label is not None:
+        text += FLAG_ROW.format(label=flag_label)
+    return f"cat <<'EOF'\n{text}EOF\n"
+
+
+def _generate_args(calls):
+    return [
+        [arg for arg in call if "r_free_flags.generate" in arg] for call in calls
+    ]
+
+
+@pytest.mark.parametrize(
+    "flag_label",
+    ["R-free-flags", "FREE", "FreeR_flag", "R-free-flags-1", "FreeRflag", "TEST"],
+)
+def test_free_set_in_mtz_is_reused(tmp_path, flag_label):
+    """With a flag column in the MTZ, no refinement generates a new free set.
+
+    ``generate=True`` makes phenix.refine ignore the column, and every later
+    round reads the flags written by the first one.
+    """
+    result, calls = _run_script(
+        tmp_path,
+        reduce_failure=False,
+        ligand_cif=False,
+        mtz_dump=_dump_stub(flag_label),
+    )
+    assert len(calls) == 3
+    assert calls[0][1] == "xtal.mtz"
+    assert _generate_args(calls) == [
+        ["xray_data.r_free_flags.generate=False"],
+        [],
+        [],
+    ]
+    assert f"Rfree column: {flag_label} " in result.stdout
+    assert "Generating a NEW free set" not in result.stderr
+    params = (tmp_path / "work" / "xtal_refine.params").read_text()
+    assert "xray_data.r_free_flags.generate=False" in params
+    assert "labels.name=\n" not in params
+
+
+@pytest.mark.parametrize("title", ["phenix.cif_as_mtz", "data with FREE R-free-flags"])
+def test_free_set_is_generated_with_warning_when_mtz_has_none(tmp_path, title):
+    """Without a flag column the first refinement generates one and says so.
+
+    A flag label that only appears in the title is not a column.
+    """
+    result, calls = _run_script(
+        tmp_path,
+        reduce_failure=False,
+        ligand_cif=False,
+        mtz_dump=_dump_stub(None, title=title),
+    )
+    assert _generate_args(calls) == [
+        ["xray_data.r_free_flags.generate=True"],
+        [],
+        [],
+    ]
+    assert "[WARNING]" in result.stderr
+    assert "Generating a NEW free set" in result.stderr
+    assert "Rfree column" not in result.stdout
+
+
+def test_free_set_of_example_mtz_is_reused(tmp_path):
+    """The real mtz dump of the example data (which has R-free-flags)."""
+    dump = shutil.which("phenix.mtz.dump") or shutil.which(
+        "iotbx.mtz.dump", path=str(Path(sys.executable).parent)
+    )
+    if dump is None:
+        pytest.skip("no mtz dump program available")
+    mtz = SCRIPT.parents[2] / "example" / "qfit_protein_example" / "1G8A.mtz"
+    result, calls = _run_script(
+        tmp_path,
+        reduce_failure=False,
+        ligand_cif=False,
+        mtz_dump=f'exec "{dump}" "{mtz}"\n',
+    )
+    assert "Rfree column: R-free-flags " in result.stdout, result.stderr
+    assert _generate_args(calls)[0] == ["xray_data.r_free_flags.generate=False"]

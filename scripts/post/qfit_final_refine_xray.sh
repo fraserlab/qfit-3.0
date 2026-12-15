@@ -89,16 +89,26 @@ else
 fi
 
 #_____________________________DETERMINE R FREE FLAGS______________________________
-gen_Rfree=True
-rfreetypes="FREE R-free-flags"
-for field in ${rfreetypes}; do
-  if grep -F -q -w $field <<< "${mtzmetadata}"; then
-    gen_Rfree=False;
-    echo "Rfree column: ${rfield}";
-    echo "miller_array.labels.name=${rfield}" >> ${pdb_name}_refine.params
-    break
-  fi
-done
+# The final R-free is only comparable with the one before qFit if the same
+# reflections stay free, so reuse the free set of the input MTZ. A new set is
+# generated only when the MTZ has none.
+# phenix.refine finds the flag column by itself as long as
+# r_free_flags.generate is False; with generate=True it never reads the column
+# and always makes a new set. Here we only decide which of the two applies: an
+# integer column whose label contains one of the words Phenix looks for
+# (FREE, FreeR_flag, R-free-flags, R-free-flags-1, ...). Only column rows of
+# the dump are examined, so text elsewhere (title, history) cannot match.
+rfree_label=`awk '$(NF-1) == "I:" && $NF == "integer" && tolower($1) ~ /free|test|cross|status|flag/ { print $1; exit }' <<< "${mtzmetadata}"`
+if [ -n "${rfree_label}" ]; then
+  gen_Rfree=False
+  echo "Rfree column: ${rfree_label} (reusing the free set in ${pdb_name}.mtz)"
+else
+  gen_Rfree=True
+  echo >&2 "[WARNING] qfit_final_refine_xray.sh:: No R-free flag column found in ${pdb_name}.mtz.";
+  echo >&2 "          Generating a NEW free set. If this structure was refined before, the final";
+  echo >&2 "          R-free is biased and cannot be compared with the earlier one; add the";
+  echo >&2 "          original flags to the MTZ and run this script again.";
+fi
 echo "xray_data.r_free_flags.generate=${gen_Rfree}" >> ${pdb_name}_refine.params
 
 #__________________________________REMOVE DUPLICATE HET ATOMS__________________________________
@@ -151,7 +161,7 @@ phenix.refine  "${multiconf}.f_modified.updated.pdb" \
                "refinement.main.nqh_flips=False" \
                "refinement.output.write_maps=False" \
                "data_manager.miller_array.labels.name=${xray_data_labels}" \
-               "xray_data.r_free_flags.generate=True" \
+               "xray_data.r_free_flags.generate=${gen_Rfree}" \
                --overwrite
 
 create_restraints_file.py "${pdb_name}_002.pdb"
