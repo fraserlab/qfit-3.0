@@ -2,6 +2,7 @@ import tempfile
 import copy
 import os.path as op
 
+import numpy as np
 import pytest
 
 from qfit.structure import Structure
@@ -17,6 +18,70 @@ class TestMapScaler(BaseTestRunner):
     PDB = op.join(DATA, "3NM0.pdb")
     MTZ2 = op.join(DATA, "5C40_composite_omit_map.mtz")
     PDB2 = op.join(DATA, "5C40.pdb")
+
+    def _write_peptide_crystal(self, symbol, cell, axis_order):
+        """
+        Write the GNNAFNS peptide into an orthorhombic cell, with the
+        Cartesian axes permuted as in axis_order.
+        """
+        peptide = op.join(op.dirname(__file__), "..", "data", "GNNAFNS_single.pdb")
+        with open(peptide) as pdb_in:
+            lines = [line for line in pdb_in if line.startswith("ATOM")]
+        xyz = np.array([[float(line[30:38]), float(line[38:46]), float(line[46:54])]
+                        for line in lines])
+        # a general position, clear of the symmetry axes
+        xyz += np.array([0.31, 0.27, 0.22]) * np.array([22.0, 26.0, 30.0]) - xyz.mean(axis=0)
+        xyz = xyz[:, axis_order]
+        pdb_out = tempfile.NamedTemporaryFile(
+            suffix="-" + symbol.replace(" ", "") + ".pdb").name
+        with open(pdb_out, "w") as out:
+            out.write("CRYST1%9.3f%9.3f%9.3f%7.2f%7.2f%7.2f %-11s\n"
+                      % (*cell, 90, 90, 90, symbol))
+            for line, (x, y, z) in zip(lines, xyz):
+                out.write("%s%8.3f%8.3f%8.3f%s" % (line[:30], x, y, z, line[54:]))
+            out.write("END\n")
+        return pdb_out
+
+    def _scale_synthetic_crystal(self, pdb_file, transformer="qfit"):
+        """Load and scale a model-derived map as qfit_protein does."""
+        mtz = self._create_fmodel(pdb_file, 1.5)
+        structure = Structure.fromfile(pdb_file)
+        xmap = XMap.fromfile(mtz, label="FWT,PHIFWT", transformer=transformer)
+        xmap = xmap.canonical_unit_cell(expand_to_p1=True)
+        observed = xmap.array.copy()
+        scaler = MapScaler(xmap)
+        radius = 0.5 + xmap.resolution.high / 3.0
+        (s, k) = scaler.scale(structure, radius=radius, transformer=transformer)
+        # agreement of the model map with the map it was scaled against
+        tf = scaler._get_model_transformer(structure, transformer=transformer)
+        tf.mask(radius)
+        mask = scaler._model_map.array > 0
+        tf.reset(full=True)
+        tf.density()
+        cc = np.corrcoef(scaler._model_map.array[mask], observed[mask])[0, 1]
+        return scaler, s, k, cc
+
+    def test_map_scaler_non_standard_setting(self):
+        """
+        The same crystal in P 2 21 21 and in the standard setting P 21 21 2
+        (axes a,b,c -> b,c,a) must scale the same way. The model map used to
+        be built in the standard setting whatever the input, which put three
+        of the four symmetry mates in the wrong place.
+        """
+        pdb_p22121 = self._write_peptide_crystal(
+            "P 2 21 21", (22.0, 26.0, 30.0), [0, 1, 2])
+        pdb_p21212 = self._write_peptide_crystal(
+            "P 21 21 2", (26.0, 30.0, 22.0), [1, 2, 0])
+        scaler_ns, s_ns, k_ns, cc_ns = self._scale_synthetic_crystal(pdb_p22121)
+        scaler_std, s_std, k_std, cc_std = self._scale_synthetic_crystal(pdb_p21212)
+        assert scaler_ns.xmap.unit_cell.space_group.short_name == "P22121"
+        assert scaler_ns._model_map.unit_cell.space_group.short_name == "P22121"
+        assert scaler_std._model_map.unit_cell.space_group.short_name == "P21212"
+        # the model map is a model of the map it is scaled against
+        assert cc_std > 0.99
+        assert cc_ns > 0.99
+        assert s_ns == pytest.approx(s_std, abs=0.005)
+        assert k_ns == pytest.approx(k_std, abs=0.005)
 
     def test_map_scaler_water_synthetic_data(self):
         transformer = "qfit"

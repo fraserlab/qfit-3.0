@@ -50,3 +50,18 @@ class TestUnitCell(unittest.TestCase):
         assert coords_frac[0] == pytest.approx(0.5, abs=0.0000001)
         assert coords_frac[1] == pytest.approx(0.5, abs=0.0000001)
         assert coords_frac[2] == pytest.approx(0.5, abs=0.0000001)
+
+    def test_unit_cell_copy_keeps_space_group_setting(self):
+        # P 2 21 21 and P 21 21 2 are both number 18: a copy made from the
+        # number silently moves the screw axes.
+        for symbol in ("P 2 21 21", "P 21 2 21", "P 21 21 2", "P 21 21 21"):
+            uc = UnitCell(40, 50, 60, 90, 90, 90, symbol)
+            uc2 = uc.copy()
+            assert uc2.space_group.short_name == symbol.replace(" ", "")
+            assert len(uc2.space_group.symop_list) == len(uc.space_group.symop_list)
+            for op1, op2 in zip(uc.space_group.symop_list, uc2.space_group.symop_list):
+                assert np.array_equal(op1.R, op2.R)
+                assert np.array_equal(op1.t, op2.t)
+        for symbol in ("P 1 1 21", "I 1 2 1", "R 3 :R", "P 1 21/n 1"):
+            uc = UnitCell(40, 50, 60, 90, 90, 90, symbol)
+            assert uc.copy().space_group.short_name == symbol.replace(" ", "")

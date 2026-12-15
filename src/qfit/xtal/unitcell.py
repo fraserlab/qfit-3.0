@@ -67,7 +67,9 @@ class UnitCell:
             self.alpha,
             self.beta,
             self.gamma,
-            self.space_group.number,
+            # Not the number: that would reset a non-standard setting
+            # (P 2 21 21) to the standard one (P 21 21 2).
+            self.space_group,
         )
 
     @property

@@ -1,0 +1,9 @@
+code,input_setting,transformer,space_group_of_map,space_group_of_model_map,S,k,cc_model_vs_map_in_mask
+before,P 2 21 21,qfit,P22121,P21212,0.0636,1.4217,0.2148
+before,P 2 21 21,cctbx,P22121,P21212,0.3993,-0.2532,0.9525
+before,P 21 21 2,qfit,P21212,P21212,0.3504,0.0792,0.9999
+before,P 21 21 2,cctbx,P21212,P21212,0.3993,-0.2532,0.9525
+after,P 2 21 21,qfit,P22121,P22121,0.3503,0.0793,0.9999
+after,P 2 21 21,cctbx,P22121,P22121,0.3993,-0.2532,0.9525
+after,P 21 21 2,qfit,P21212,P21212,0.3504,0.0792,0.9999
+after,P 21 21 2,cctbx,P21212,P21212,0.3993,-0.2532,0.9525

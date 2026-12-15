@@ -140,3 +140,45 @@ class TestSpaceGroups(UnitBase):
             getSpaceGroup("not a space group")
         with pytest.raises(Sorry):
             getSpaceGroup("not a space group")
+
+    # Settings other than the standard one of their space-group number
+    NON_STANDARD_SETTINGS = [
+        "P 2 21 21",
+        "P 21 2 21",
+        "P 1 1 21",
+        "I 1 2 1",
+        "P 1 21/n 1",
+        "R 3 :R",
+    ]
+
+    def test_to_cctbx_keeps_setting(self):
+        from cctbx.sgtbx import space_group_info
+        from qfit.xtal.spacegroups import SpaceGroup
+        for symbol in self.NON_STANDARD_SETTINGS + self.PDB_SPACE_GROUPS:
+            info = space_group_info(symbol)
+            for group in (SpaceGroup.from_cctbx(info), getSpaceGroup(symbol)):
+                assert group.number == info.type().number()
+                assert str(group.to_cctbx()) == str(info)
+                assert group.to_cctbx().group() == info.group()
+                assert group.as_cctbx_group() == info.group()
+                # and back again: same symmetry operations, in the same order
+                again = SpaceGroup.from_cctbx(group.to_cctbx())
+                assert again.short_name == group.short_name
+                assert len(again.symop_list) == len(group.symop_list)
+                for a, b in zip(again.symop_list, group.symop_list):
+                    assert a == (b.R, b.t)
+        # the non-standard settings really differ from the standard ones
+        for symbol in self.NON_STANDARD_SETTINGS:
+            info = space_group_info(symbol)
+            assert space_group_info(info.type().number()).group() != info.group()
+
+    def test_pdb_name_is_the_space_group_name(self):
+        from cctbx.sgtbx import space_group_info
+        from qfit.xtal.spacegroups import SpaceGroup
+        for symbol in ("P 2 21 21", "P 21 21 2", "P 1", "C 1 2 1"):
+            assert SpaceGroup.from_cctbx(space_group_info(symbol)).pdb_name == symbol
+            assert getSpaceGroup(symbol).pdb_name == symbol
+
+    def test_get_space_group_returns_instance_unchanged(self):
+        group = getSpaceGroup("P 2 21 21")
+        assert getSpaceGroup(group) is group
