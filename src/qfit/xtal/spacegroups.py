@@ -51,6 +51,9 @@ class SymOp:
         return value
 
 
+_FROM_SYMBOL_CACHE = {}
+
+
 class SpaceGroup:
     """Contains the various names and symmetry operations for one space
     group.
@@ -120,8 +123,24 @@ class SpaceGroup:
 
     @staticmethod
     def from_symbol(symbol):
-        sg_info = space_group_info(symbol)
-        return SpaceGroup.from_cctbx(sg_info)
+        """Return the space group for a symbol or number.
+
+        Every structure object looks its space group up when it is created,
+        so the result is kept per symbol and shared. Its symmetry operations
+        are read-only arrays for that reason.
+        """
+        key = (type(symbol), symbol)
+        try:
+            cached = _FROM_SYMBOL_CACHE.get(key)
+        except TypeError:  # unhashable symbol
+            return SpaceGroup.from_cctbx(space_group_info(symbol))
+        if cached is None:
+            cached = SpaceGroup.from_cctbx(space_group_info(symbol))
+            for symop in cached.symop_list:
+                symop.R.flags.writeable = False
+                symop.t.flags.writeable = False
+            _FROM_SYMBOL_CACHE[key] = cached
+        return cached
 
     @staticmethod
     def from_cctbx(cctbx_space_group_info):

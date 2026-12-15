@@ -140,7 +140,7 @@ status line must be written exactly as shown, because the job runner parses it.
 
 
 ## OPT-004: Bundle the remaining exact savings outside the QP/MIQP solvers
-- **Status:** open
+- **Status:** merged
 - **Where:** src/qfit/qfit.py, `_UniqueCoordinateSet.add` (A);
   src/qfit/relabel.py, `Relabeller.SimulatedAnnealing` (B);
   src/qfit/samplers.py, `BackboneRotator.__call__`, called from
@@ -237,7 +237,22 @@ status line must be written exactly as shown, because the job runner parses it.
   mutated by any holder (`UnitCell.set_space_group` replaces, check that
   nothing edits `symop_list` in place). Drop any part that cannot be shown
   identical rather than weakening it.
-- **Result:**
+- **Result:** Gate 2026-12-15, median of 3 runs, main -> branch:
+  `residues` 486.01 s -> 451.88 s, `overhead` 3.66 s -> 3.59 s, `segment`
+  7.76 s -> 2.37 s, total 497.43 s -> 459.10 s (7.7% faster, 1.08x). Output
+  model identical; tests 250 passed, 0 failed. All five parts landed, plus
+  the OPT-002 change (radial density tables in one array expression, kept
+  per key), because one local run of A-E alone was 4.6% faster (495.66 s ->
+  472.94 s), under the threshold. OPT-003 was not needed and is not included.
+  As implemented: A falls back to the previous early-exit check for
+  coordinates beyond 1e6 A, NaN/inf, or a cutoff with no usable cell size;
+  B takes the long way when the energy is NaN (that step draws a uniform
+  number); C keeps the state of the previous call in `BackboneRotator` and
+  compares torsions bit for bit; D does not remember the origin test but
+  replaces `np.allclose` by three scalar comparisons on every call; E shares
+  one `SpaceGroup` per symbol (symmetry operations read-only) and still
+  builds a `UnitCell` per structure, since unit cells are modified in place.
+  PR #30.
 
 ## OPT-005: Solve the independent QP splits of solve_qp concurrently
 - **Status:** open

@@ -1,6 +1,7 @@
 from abc import ABC
 import itertools
 import logging
+import math
 import os
 from string import ascii_uppercase
 from collections import namedtuple
@@ -351,6 +352,11 @@ class _BaseQFit(ABC):
         self._models = np.zeros((nmodels, nvalues), dtype=np.float64)
         bulk_level = self.options.bulk_solvent_level
         
+        # Flat indices of the masked grid points, in the order boolean
+        # indexing returns them; taking with them is cheaper than re-scanning
+        # the mask for every conformer.
+        mask_indices = np.flatnonzero(mask)
+
         # Process conformers - the transformer's get_conformers_densities is a generator
         # that yields densities one at a time to save memory
         for n, density in enumerate(self._transformer.get_conformers_densities(
@@ -361,7 +367,10 @@ class _BaseQFit(ABC):
                     f"{save_debug_maps_prefix}_conformer_{n:05d}.ccp4",
                     map_data=density)
             # Extract masked values and apply bulk solvent level in one operation
-            map_values = density[mask]
+            if density.shape == mask.shape:
+                map_values = density.take(mask_indices)
+            else:
+                map_values = density[mask]
             np.maximum(map_values, bulk_level, out=self._models[n])
         
         logger.debug("Histogram of final model values: %s",
@@ -828,9 +837,41 @@ class _UniqueCoordinateSet:
         self.coor_list = []
         self._stacked = None
         self._all_finite = True
+        # Rows of _stacked by grid cell of their last atom; None once the
+        # grid cannot be used (see _cell_of).
+        self._cells = {}
+        self._cell_edge = None
 
     def __len__(self):
         return len(self.coor_list)
+
+    def _cell_of(self, coor):
+        """Grid cell of a conformer's last atom, or None if not applicable.
+
+        The cell edge is a little larger than sqrt(cutoff**2 * natoms), the
+        largest distance between the last atoms of two conformers within the
+        cutoff, so such conformers are always in the same or adjacent cells.
+        """
+        if coor.ndim != 2 or coor.shape[0] == 0 or coor.shape[1] != 3:
+            return None
+        edge = self._cell_edge
+        if edge is None:
+            natoms = coor.shape[0]
+            try:
+                bound = self.cutoff ** 2 * natoms * (1 + 1e-9)
+            except OverflowError:
+                return None
+            edge = math.sqrt(bound) * 1.001 if bound > 0 else 0.0
+            if not (0.0 < edge < math.inf):
+                return None
+            self._cell_edge = edge
+        x, y, z = coor[-1].tolist()
+        # Far from the origin x / edge is no longer accurate to much better
+        # than a cell, so leave those to the check over all rows.
+        if not (abs(x) < 1e6 and abs(y) < 1e6 and abs(z) < 1e6):
+            return None
+        return (math.floor(x / edge), math.floor(y / edge),
+                math.floor(z / edge))
 
     def add(self, coor):
         """Add coor unless it is within cutoff RMSD of an accepted one.
@@ -839,6 +880,7 @@ class _UniqueCoordinateSet:
             bool: whether coor was added.
         """
         n = len(self.coor_list)
+        cell = None
         if self._stacked is not None and self._stacked.shape[1:] != coor.shape:
             self._stacked = None  # atom counts differ; use the generic check
         if n and self._stacked is None:
@@ -846,11 +888,33 @@ class _UniqueCoordinateSet:
                 return False
         elif n and not (self._all_finite and np.isfinite(coor).all()):
             # NaN/inf anywhere must reach the full expression unchanged
+            self._cells = None
             delta = self._stacked[:n] - coor
             rmsds = np.sqrt((delta ** 2).sum(axis=(1, 2)) / coor.shape[0])
             if not np.all(rmsds >= self.cutoff):
                 return False
+        elif n and self._cells is not None and (
+                cell := self._cell_of(coor)) is not None:
+            # Only accepted conformers whose last atom is in one of the 27
+            # grid cells around this one can be within the cutoff; all others
+            # are rows the early exit below drops at its first step. The
+            # survivors get the same full expression.
+            natoms = coor.shape[0]
+            cells = self._cells
+            cx, cy, cz = cell
+            rows = []
+            for key in ((cx + dx, cy + dy, cz + dz) for dx in (-1, 0, 1)
+                        for dy in (-1, 0, 1) for dz in (-1, 0, 1)):
+                found = cells.get(key)
+                if found is not None:
+                    rows += found
+            if rows:
+                delta = self._stacked[rows] - coor
+                rmsds = np.sqrt((delta ** 2).sum(axis=(1, 2)) / natoms)
+                if not np.all(rmsds >= self.cutoff):
+                    return False
         elif n:
+            self._cells = None
             # Early exit: accumulate squared deviations one atom at a time,
             # side chain tip (last atom) first, and drop accepted conformers
             # whose partial sum already puts them beyond the cutoff (a partial
@@ -889,6 +953,13 @@ class _UniqueCoordinateSet:
             self._stacked = np.concatenate(
                 [self._stacked, np.empty_like(self._stacked)])
         self._stacked[n] = coor
+        if self._cells is not None:
+            if n == 0:
+                cell = self._cell_of(coor)
+            if cell is None:
+                self._cells = None
+            else:
+                self._cells.setdefault(cell, []).append(n)
         return True
 
 

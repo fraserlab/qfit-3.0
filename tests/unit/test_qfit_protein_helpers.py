@@ -342,6 +342,72 @@ class TestUniqueCoordinateSet(UnitBase):
         many = list(rng.random((500, 14, 3)) * 0.02)
         self._assert_same_decisions(many, DEFAULT_RMSD_CUTOFF)
 
+    def test_grid_lookup_matches_full_check(self):
+        # add() only compares against accepted conformers whose last atom is
+        # in a neighbouring grid cell; the decisions must not change
+        from qfit.qfit import _UniqueCoordinateSet, DEFAULT_RMSD_CUTOFF
+        cutoff = DEFAULT_RMSD_CUTOFF
+        rng = np.random.default_rng(4)
+        natoms = 7
+        reach = cutoff * np.sqrt(natoms)  # largest tip distance within cutoff
+        candidates = []
+        # tips packed within a few cells of each other, on both sides of zero,
+        # so many pairs straddle cell boundaries at every distance around
+        # the cutoff
+        for _ in range(1500):
+            coor = np.zeros((natoms, 3))
+            coor[-1] = rng.uniform(-4 * reach, 4 * reach, 3)
+            candidates.append(coor)
+        # pairs exactly around the cutoff along each axis and the diagonal,
+        # placed at multiples of the reach (where cell boundaries are)
+        for k in range(-20, 20):
+            for direction in np.vstack([np.eye(3), np.ones((1, 3)) / np.sqrt(3)]):
+                base = np.zeros((natoms, 3))
+                base[-1] = 10 + k * reach * direction
+                candidates.append(base)
+                for scale in (0.999999, 1.0, 1.000001, 1.0009, 1.0011, 2.0):
+                    near = base.copy()
+                    near[-1] += scale * reach * direction
+                    candidates.append(near)
+        # same tip, difference carried by another atom
+        for _ in range(200):
+            coor = np.zeros((natoms, 3))
+            coor[2] = rng.uniform(-2 * reach, 2 * reach, 3)
+            candidates.append(coor)
+        rng.shuffle(candidates)
+        decisions = self._assert_same_decisions(candidates, cutoff)
+        assert True in decisions[1:] and False in decisions
+        unique = _UniqueCoordinateSet(cutoff)
+        for coor in candidates[:50]:
+            unique.add(coor)
+        assert unique._cells  # the grid was in use
+
+    def test_grid_lookup_falls_back(self):
+        from qfit.qfit import _UniqueCoordinateSet, DEFAULT_RMSD_CUTOFF
+        rng = np.random.default_rng(5)
+        base = list(rng.random((60, 6, 3)) * 0.05)
+        # far from the origin a cell index is not reliable; such coordinates
+        # (first, or in the middle) switch to the check over all rows
+        far = [c + 3e15 for c in base[:20]]
+        for candidates in (far + far, base[:30] + far + base + far):
+            self._assert_same_decisions(candidates, DEFAULT_RMSD_CUTOFF)
+        unique = _UniqueCoordinateSet(DEFAULT_RMSD_CUTOFF)
+        for coor in base[:10] + far[:1] + base:
+            unique.add(coor)
+        assert unique._cells is None
+        # cutoffs for which no cell size exists
+        for cutoff in (0.0, -0.01, np.nan, np.inf, 1e-200, 1e150):
+            self._assert_same_decisions(base + base, cutoff)
+        # NaN/inf in the last atom, as first or as a later candidate
+        for bad in (np.nan, np.inf, -np.inf):
+            for position in (0, 25):
+                broken = [c.copy() for c in base]
+                broken[position][-1, 2] = bad
+                self._assert_same_decisions(broken + base, DEFAULT_RMSD_CUTOFF)
+        # no atoms at all
+        empty = _UniqueCoordinateSet(DEFAULT_RMSD_CUTOFF)
+        assert empty.add(np.zeros((0, 3)))
+
     def test_differing_atom_counts_use_generic_check(self):
         from qfit.qfit import (_UniqueCoordinateSet, _is_new_conformer_unique,
                                DEFAULT_RMSD_CUTOFF)

@@ -305,3 +305,137 @@ class TestTransformerBenchmark(TransformerUnitBase):
         t_elapsed = t2 - t1
         assert t_elapsed < self.T_MAX, \
             f"Transformer.get_conformers_densities(): {t_elapsed:.3f} seconds"
+
+
+class TestLegacyTransformerOriginCheck(UnitBase):
+
+    def test_origin_is_zero_matches_allclose(self):
+        # _coor_to_grid_coor tested np.allclose(xmap.origin, 0) on every call
+        from types import SimpleNamespace
+        from qfit.xtal.legacy_transformer import Transformer
+        transformer = Transformer.__new__(Transformer)
+        origins = [
+            np.zeros(3), np.array([0.0, 0.0, 1e-8]), np.array([1e-8, -1e-8, 0]),
+            np.array([0.0, np.nextafter(1e-8, 1), 0.0]),
+            np.array([-np.nextafter(1e-8, 1), 0.0, 0.0]),
+            np.array([1.0, 0.0, 0.0]), np.array([0.0, -12.5, 3.0]),
+            np.array([np.nan, 0.0, 0.0]), np.array([0.0, np.inf, 0.0]),
+            np.array([0.0, 0.0, -np.inf]), np.array([-0.0, 5e-324, -5e-324]),
+            # other kinds of origin go to np.allclose itself
+            np.zeros(3, dtype=np.float32), np.array([0, 0, 1]), (0, 0, 0),
+            [0.0, 2.0, 0.0], np.zeros((1, 3)), np.float64(0.0),
+        ]
+        for origin in origins:
+            transformer.xmap = SimpleNamespace(origin=origin)
+            result = transformer._origin_is_zero()
+            assert bool(result) == bool(np.allclose(origin, 0)), origin
+        # the origin is read on every call, not remembered
+        transformer.xmap = SimpleNamespace(origin=np.zeros(3))
+        assert transformer._origin_is_zero()
+        transformer.xmap.origin[1] = 4.0
+        assert not transformer._origin_is_zero()
+
+
+class TestConvertMaskedValues(UnitBase):
+
+    def test_models_match_boolean_mask_extraction(self):
+        # _convert takes the masked grid points of each density by flat
+        # index; this must give what density[mask] gave
+        from types import SimpleNamespace
+        from qfit.qfit import _BaseQFit
+        rng = np.random.default_rng(0)
+        shape = (7, 9, 11)
+        mask = rng.random(shape) < 0.3
+        target = rng.normal(size=shape)
+        densities = [rng.normal(size=shape) for _ in range(4)]
+        # one density that is not C-contiguous
+        densities.append(np.asfortranarray(rng.normal(size=shape)))
+        densities.append(rng.normal(size=shape[::-1]).T)
+        nconf = len(densities)
+
+        class _Transformer:
+            def get_conformers_mask(self, coor_set, rmask):
+                return mask
+
+            def get_conformers_densities(self, coor_set, b_set):
+                yield from densities
+
+        for bulk in (0.3, -10.0):
+            fake = SimpleNamespace(
+                _coor_set=[np.zeros((2, 3))] * nconf,
+                _bs=[np.zeros(2)] * nconf,
+                _occupancies=[1.0] * nconf,
+                _transformer=_Transformer(),
+                _rmask=1.0,
+                xmap=SimpleNamespace(array=target),
+                options=SimpleNamespace(bulk_solvent_level=bulk),
+            )
+            _BaseQFit._convert(fake)
+            assert np.array_equal(fake._target, target[mask])
+            expected = np.array([np.maximum(d[mask], bulk) for d in densities])
+            assert fake._models.dtype == expected.dtype
+            assert np.array_equal(fake._models, expected)
+
+
+class TestRadialDensityEquivalence(UnitBase):
+
+    @staticmethod
+    def _reference_radial_density(transformer, element, bfactor):
+        """Transformer._radial_density when it called fixed_quad per radius."""
+        from scipy.integrate import fixed_quad
+        r = np.arange(0, transformer.rmax + transformer.rstep + 1,
+                      transformer.rstep)
+        density = np.zeros_like(r)
+        for n, x in enumerate(r):
+            asf = transformer._asf[element.capitalize()]
+            args = (x, asf, bfactor, transformer.em)
+            integrand, _ = fixed_quad(
+                transformer._scattering_integrand, transformer.smin,
+                transformer.smax, args=args, n=50)
+            density[n] = integrand
+        return r, density
+
+    def test_tables_identical_to_fixed_quad_per_radius(self):
+        from qfit.xtal import legacy_transformer
+        from qfit.xtal.legacy_transformer import Transformer
+        from qfit.xtal.atomsf import (ATOM_STRUCTURE_FACTORS,
+                                      ELECTRON_SCATTERING_FACTORS)
+        rng = np.random.default_rng(0)
+        cases = []
+        for em, table in ((False, ATOM_STRUCTURE_FACTORS),
+                          (True, ELECTRON_SCATTERING_FACTORS)):
+            for element in ("C", "N", "O", "S", "H", "SE", "Fe"):
+                if element.capitalize() not in table:
+                    continue
+                for smin, smax in ((0.0005, 0.36), (0.01, 0.25), (0.0, 0.5)):
+                    for rmax, rstep in ((3.0, 0.01), (2.0, 0.013)):
+                        bfactor = np.float64(rng.uniform(2, 80))
+                        cases.append((em, table, element, smin, smax, rmax,
+                                      rstep, bfactor))
+        cases.append((False, ATOM_STRUCTURE_FACTORS, "C", 0.0005, 0.36, 3.0,
+                      0.01, np.float64(0.0)))
+        cases.append((False, ATOM_STRUCTURE_FACTORS, "O", 0.0005, 0.36, 3.0,
+                      0.01, np.float32(17.25)))
+        legacy_transformer._RADIAL_DENSITY_CACHE.clear()
+        for em, table, element, smin, smax, rmax, rstep, bfactor in cases:
+            transformer = Transformer.__new__(Transformer)
+            transformer.em = em
+            transformer._asf = table
+            transformer.smin, transformer.smax = smin, smax
+            transformer.rmax, transformer.rstep = rmax, rstep
+            r_ref, ref = self._reference_radial_density(
+                transformer, element, bfactor)
+            # computed, then served from the cache
+            for _ in range(2):
+                r, density = transformer._radial_density(element, bfactor)
+                assert np.array_equal(r, r_ref)
+                assert density.dtype == ref.dtype
+                assert np.array_equal(density, ref)
+            assert transformer._radial_density(element, bfactor)[1] is density
+            assert not density.flags.writeable
+        assert len(legacy_transformer._RADIAL_DENSITY_CACHE) == len(cases)
+        # every input of the integrand is part of the key
+        transformer.smax = 0.3
+        assert not np.array_equal(
+            transformer._radial_density(element, bfactor)[1], density)
+

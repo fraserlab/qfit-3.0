@@ -108,3 +108,35 @@ class TestSpaceGroups(UnitBase):
             g1 = getSpaceGroup(name)
         with pytest.raises(Sorry):
             group = getSpaceGroup("ABC123")
+
+    def test_from_symbol_cached_matches_cctbx(self):
+        # from_symbol keeps one SpaceGroup per symbol; it must describe the
+        # same group as a new conversion from cctbx
+        import numpy as np
+        from cctbx.sgtbx import space_group_info
+        from qfit.xtal.spacegroups import SpaceGroup
+        for symbol in ("P1", "P 1 21 1", "P21", 4, "P212121", 19, "P6322",
+                       "C 1 2 1", "I 41 2 2", "F 4 3 2", "R 3 :H"):
+            for _ in range(2):
+                cached = SpaceGroup.from_symbol(symbol)
+                fresh = SpaceGroup.from_cctbx(space_group_info(symbol))
+                for name in ("number", "num_sym_equiv",
+                             "num_primitive_sym_equiv", "short_name",
+                             "point_group_name", "crystal_system", "pdb_name"):
+                    assert getattr(cached, name) == getattr(fresh, name)
+                assert len(cached.symop_list) == len(fresh.symop_list)
+                for a, b in zip(cached.symop_list, fresh.symop_list):
+                    assert np.array_equal(a.R, b.R)
+                    assert np.array_equal(a.t, b.t)
+                    assert a.R.dtype == b.R.dtype and a.t.dtype == b.t.dtype
+            assert SpaceGroup.from_symbol(symbol) is cached
+            assert getSpaceGroup(symbol) is cached
+            # shared, so not writable
+            with pytest.raises(ValueError):
+                cached.symop_list[0].R[0, 0] = 2.0
+        # a number and the equal string are different lookups for cctbx
+        assert SpaceGroup.from_symbol(4).number == 4
+        with pytest.raises(Sorry):
+            getSpaceGroup("not a space group")
+        with pytest.raises(Sorry):
+            getSpaceGroup("not a space group")
