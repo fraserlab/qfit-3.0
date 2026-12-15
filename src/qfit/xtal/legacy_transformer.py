@@ -13,7 +13,7 @@ import logging
 
 import numpy as np
 from numpy.fft import rfftn, irfftn
-from scipy.integrate import fixed_quad
+from scipy.special import roots_legendre
 
 from qfit.xtal.unitcell import UnitCell
 from qfit.xtal.spacegroups import SpaceGroup
@@ -162,6 +162,12 @@ class FFTTransformer:
         if self.b_add is not None:
             pass
         self.xmap.array[:] = grid.real
+
+
+# Radial density tables by (element, B-factor, smin, smax, rmax, rstep, em),
+# see Transformer._radial_density.
+_RADIAL_DENSITY_CACHE = {}
+_RADIAL_DENSITY_CACHE_SIZE = 20000
 
 
 class Transformer:
@@ -357,20 +363,72 @@ class Transformer:
         return r, derivative
 
     def _radial_density(self, element, bfactor):
-        """Calculate electron density as a function of radius."""
+        """Calculate electron density as a function of radius.
+
+        The table depends only on the values in the key below, and
+        neighbouring residues ask for the same atoms again and again, so
+        tables are kept per key (and are read-only for that reason).
+        """
         r = np.arange(0, self.rmax + self.rstep + 1, self.rstep)
-        density = np.zeros_like(r)
-        for n, x in enumerate(r):
-            asf = self._asf[element.capitalize()]
-            args = (x, asf, bfactor, self.em)
-            # Use a fixed number of quadrature points, 50 is more than enough
-            # integrand, err = quadrature(self._scattering_integrand, self.smin,
-            #                            self.smax, args=args)#, tol=1e-5, miniter=13, maxiter=15)
-            integrand, _ = fixed_quad(
-                self._scattering_integrand, self.smin, self.smax, args=args, n=50
-            )
-            density[n] = integrand
+        try:
+            key = (element.capitalize(), float(bfactor), float(self.smin),
+                   float(self.smax), float(self.rmax), float(self.rstep),
+                   self.em == True)
+            density = _RADIAL_DENSITY_CACHE.get(key)
+        except (TypeError, ValueError):
+            key = density = None
+        if density is None:
+            density = self._radial_density_table(r, element, bfactor)
+            if key is not None:
+                density.flags.writeable = False
+                if len(_RADIAL_DENSITY_CACHE) >= _RADIAL_DENSITY_CACHE_SIZE:
+                    _RADIAL_DENSITY_CACHE.clear()
+                _RADIAL_DENSITY_CACHE[key] = density
         return r, density
+
+    def _radial_density_table(self, r, element, bfactor):
+        """Integrate the scattering integrand for every radius in r.
+
+        This is scipy.integrate.fixed_quad(self._scattering_integrand,
+        self.smin, self.smax, args=(x, asf, bfactor, self.em), n=50) for each
+        x in r, with the same nodes, weights and order of operations, but
+        evaluated for all radii in one array expression (radii x nodes).
+        """
+        asf = self._asf[element.capitalize()]
+        nodes, weights = roots_legendre(50)
+        nodes = np.real(nodes)
+        if np.isinf(self.smin) or np.isinf(self.smax):
+            raise ValueError("Gaussian quadrature is only available for "
+                             "finite limits.")
+        s = (self.smax - self.smin) * (nodes + 1) / 2.0 + self.smin
+        s2 = s * s
+        if self.em == True:
+            f = (
+                asf[0][0] * np.exp(-asf[1][0] * s2)
+                + asf[0][1] * np.exp(-asf[1][1] * s2)
+                + asf[0][2] * np.exp(-asf[1][2] * s2)
+                + asf[0][3] * np.exp(-asf[1][3] * s2)
+                + asf[0][4] * np.exp(-asf[1][4] * s2)
+            )
+        else:
+            f = (
+                asf[0][0] * np.exp(-asf[1][0] * s2)
+                + asf[0][1] * np.exp(-asf[1][1] * s2)
+                + asf[0][2] * np.exp(-asf[1][2] * s2)
+                + asf[0][3] * np.exp(-asf[1][3] * s2)
+                + asf[0][4] * np.exp(-asf[1][4] * s2)
+                + asf[0][5]
+            )
+        w = 8 * f * np.exp(-bfactor * s2) * s
+        a = 4 * np.pi * s
+        values = np.empty((r.size, s.size), np.float64)
+        large = r > 1e-4
+        x = r[large][:, np.newaxis]
+        values[large] = w / x * np.sin(a * x)
+        x = r[~large][:, np.newaxis]
+        # 4th order Taylor expansion to prevent singularity
+        values[~large] = w * a * (1 - a * a * x * x / 6.0)
+        return (self.smax - self.smin) / 2.0 * np.sum(weights * values, axis=-1)
 
     # XXX unused
     def radial_derivative(self, element, bfactor):

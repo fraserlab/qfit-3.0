@@ -376,3 +376,66 @@ class TestConvertMaskedValues(UnitBase):
             assert fake._models.dtype == expected.dtype
             assert np.array_equal(fake._models, expected)
 
+
+class TestRadialDensityEquivalence(UnitBase):
+
+    @staticmethod
+    def _reference_radial_density(transformer, element, bfactor):
+        """Transformer._radial_density when it called fixed_quad per radius."""
+        from scipy.integrate import fixed_quad
+        r = np.arange(0, transformer.rmax + transformer.rstep + 1,
+                      transformer.rstep)
+        density = np.zeros_like(r)
+        for n, x in enumerate(r):
+            asf = transformer._asf[element.capitalize()]
+            args = (x, asf, bfactor, transformer.em)
+            integrand, _ = fixed_quad(
+                transformer._scattering_integrand, transformer.smin,
+                transformer.smax, args=args, n=50)
+            density[n] = integrand
+        return r, density
+
+    def test_tables_identical_to_fixed_quad_per_radius(self):
+        from qfit.xtal import legacy_transformer
+        from qfit.xtal.legacy_transformer import Transformer
+        from qfit.xtal.atomsf import (ATOM_STRUCTURE_FACTORS,
+                                      ELECTRON_SCATTERING_FACTORS)
+        rng = np.random.default_rng(0)
+        cases = []
+        for em, table in ((False, ATOM_STRUCTURE_FACTORS),
+                          (True, ELECTRON_SCATTERING_FACTORS)):
+            for element in ("C", "N", "O", "S", "H", "SE", "Fe"):
+                if element.capitalize() not in table:
+                    continue
+                for smin, smax in ((0.0005, 0.36), (0.01, 0.25), (0.0, 0.5)):
+                    for rmax, rstep in ((3.0, 0.01), (2.0, 0.013)):
+                        bfactor = np.float64(rng.uniform(2, 80))
+                        cases.append((em, table, element, smin, smax, rmax,
+                                      rstep, bfactor))
+        cases.append((False, ATOM_STRUCTURE_FACTORS, "C", 0.0005, 0.36, 3.0,
+                      0.01, np.float64(0.0)))
+        cases.append((False, ATOM_STRUCTURE_FACTORS, "O", 0.0005, 0.36, 3.0,
+                      0.01, np.float32(17.25)))
+        legacy_transformer._RADIAL_DENSITY_CACHE.clear()
+        for em, table, element, smin, smax, rmax, rstep, bfactor in cases:
+            transformer = Transformer.__new__(Transformer)
+            transformer.em = em
+            transformer._asf = table
+            transformer.smin, transformer.smax = smin, smax
+            transformer.rmax, transformer.rstep = rmax, rstep
+            r_ref, ref = self._reference_radial_density(
+                transformer, element, bfactor)
+            # computed, then served from the cache
+            for _ in range(2):
+                r, density = transformer._radial_density(element, bfactor)
+                assert np.array_equal(r, r_ref)
+                assert density.dtype == ref.dtype
+                assert np.array_equal(density, ref)
+            assert transformer._radial_density(element, bfactor)[1] is density
+            assert not density.flags.writeable
+        assert len(legacy_transformer._RADIAL_DENSITY_CACHE) == len(cases)
+        # every input of the integrand is part of the key
+        transformer.smax = 0.3
+        assert not np.array_equal(
+            transformer._radial_density(element, bfactor)[1], density)
+
