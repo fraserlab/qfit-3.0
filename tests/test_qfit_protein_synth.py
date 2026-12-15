@@ -3,6 +3,7 @@ Relatively fast integration tests of qfit_protein using synthetic data for
 a variety of small peptides with several alternate conformers.
 """
 
+import re
 import subprocess
 import tempfile
 import os.path as op
@@ -123,6 +124,44 @@ class TestQfitProteinSimple(QfitProteinSyntheticDataRunner):
         (pdb_multi, pdb_single) = self._get_serine_monomer_inputs()
         return self._run_and_validate_identical_rotamers(
             pdb_multi, pdb_single, d_min=1.5, chi_radius=5)
+
+    def test_qfit_protein_keeps_residues_that_fail_sampling(self):
+        """
+        A residue that cannot be sampled is kept as it is in the input.
+        Ser7 has only its N atom: it fails in setup (RuntimeError), and a
+        nearby residue fails in backbone sampling (IndexError).
+        """
+        (pdb_multi, pdb_single) = self._get_start_models("GNNAFNS")
+        pdb_truncated = "GNNAFNS_truncated.pdb"
+        with open(pdb_single) as pdb_in, open(pdb_truncated, "w") as pdb_out:
+            for line in pdb_in:
+                if line[17:26] == "SER A   7" and line[12:16].strip() != "N":
+                    continue
+                pdb_out.write(line)
+        # Two workers: this takes several times longer in a single process.
+        self._run_qfit_cli(pdb_multi, pdb_truncated, high_resolution=1.5,
+                           extra_args=["--nproc", "2"])
+        s_in = Structure.fromfile(pdb_truncated)
+        s_out = Structure.fromfile("multiconformer_model2.pdb")
+        assert sorted(set(s_out.resi.tolist())) == [1, 2, 3, 4, 5, 6, 7]
+        with open("qfit.log") as log:
+            messages = log.read()
+        assert "(RuntimeError). Using deposited conformer" in messages
+        assert "(IndexError). Using deposited conformer" in messages
+        # Identifiers are logged as [A_7] (setup failed) or [A/ALA4].
+        fallbacks = sorted(
+            int(resi) for resi in re.findall(
+                r"\[A[_/][A-Z]*(\d+)\] Unable to produce an alternate conformer",
+                messages))
+        assert len(fallbacks) == 2 and 7 in fallbacks, fallbacks
+        for resi in fallbacks:
+            r_in = s_in.extract("resi", resi, "==")
+            r_out = s_out.extract("resi", resi, "==")
+            assert r_out.name.tolist() == r_in.name.tolist()
+            assert set(r_out.altloc.tolist()) == {""}
+            assert np.allclose(r_out.coor, r_in.coor, atol=0.002)
+            assert np.allclose(r_out.b, r_in.b)
+            assert np.allclose(r_out.q, r_in.q)
 
     def test_qfit_segment_ser_p1(self):
         """
