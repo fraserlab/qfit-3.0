@@ -6,10 +6,12 @@ Multiconformer modelling for X-ray and cryo-EM data. Package source is in
 
 ## Environment
 
-- Conda env `qfit` (`environment.yml`). Two things the file does not pin and a
-  fresh solve gets wrong: `cvxpy` must be `<1.7` (newer builds need NumPy 2,
-  qFit needs NumPy 1.x) and `pyscipopt>=5.1.1` must be installed (the SCIP
-  solver is unusable without it).
+- Conda env `qfit` (`environment.yml`). Two pins there must stay, because a
+  solve without them gets it wrong: `cvxpy<1.7` (cvxpy 1.8+ needs NumPy 2,
+  qFit needs NumPy 1.x, and the conda-forge builds do not declare that) and
+  `pyscipopt>=5.1.1` (the SCIP solver is unusable without it). The same ranges
+  are repeated in `setup.py`, `pyproject.toml` and `requirements.txt`;
+  `tests/unit/test_dependency_pins.py` checks all four.
 - Install for development: `pip install -e .` inside the env. To test a second
   checkout without disturbing the first: `pip install --no-deps --target <dir> .`
   and run with `PYTHONPATH=<dir>`.

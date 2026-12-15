@@ -7,8 +7,12 @@ dependencies:
   - python>=3.9
   - numpy>=1.20,<2
   - scipy
-  - cvxpy
+  # cvxpy 1.8 dropped NumPy 1.x, but its conda-forge builds still declare
+  # numpy<3, so an unpinned solve pairs it with numpy<2 and fails on import.
+  - cvxpy<1.7
   - scip==9.1
+  # Python bindings for SCIP; without them cvxpy cannot use the solver.
+  - pyscipopt>=5.1.1
   - pandas>=1.2
   - pyparsing>=2.2.0
   - cvxopt

@@ -1,6 +1,6 @@
-numpy
-cvxpy
-pyscipopt
+numpy>=1.20,<2
+cvxpy<1.7
+pyscipopt>=5.1.1
 scipy
 scikit-learn
 rdkit
