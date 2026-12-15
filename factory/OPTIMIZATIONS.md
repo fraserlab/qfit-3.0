@@ -238,3 +238,50 @@ status line must be written exactly as shown, because the job runner parses it.
   nothing edits `symop_list` in place). Drop any part that cannot be shown
   identical rather than weakening it.
 - **Result:**
+
+## OPT-005: Solve the independent QP splits of solve_qp concurrently
+- **Status:** open
+- **Where:** src/qfit/solvers.py, `CVXPYSolver.solve_qp`
+- **Evidence:** Scout 2026-12-14 (second run of the day). `--stages residues`
+  without the profiler, with wall-clock timers around the solver calls:
+  398.4 s, of which `solve_qp` is 273.5 s (68.6%; 39 calls) and `solve_miqp`
+  51.9 s. Six of the 39 calls take 266.4 s (61.8, 39.8, 40.6, 55.3, 32.8 and
+  36.1 s): the two chi iterations of PHE69, TRP97 and TYR167, each with 8,550
+  sampled conformers of which 5,166-5,168 are non-redundant. That is above
+  `split_threshold=3000`, so `solve_qp` builds two interleaved problems of
+  2,583-2,584 variables and solves them one after the other; neither uses
+  anything from the other. cProfile of the same stage (412.8 s) has 230.4 s
+  inside `osqp.solve` and 24.8 s inside `osqp.setup` for all 45 problems. All
+  other QP calls have at most 1,026 variables, a single split, and take under
+  2 s each.
+- **Idea:** When there is more than one split, build every split's cvxpy
+  problem and call `prob.get_problem_data(cp.OSQP)` in the main thread as
+  now, run only `chain.solve_via_data(...)` for each split in its own thread
+  (`ThreadPoolExecutor(max_workers=splits)`; osqp 1.1.3 releases the GIL while
+  it solves), then call `prob.unpack_results(...)` and do the existing
+  `_objective_value` / `_weights` updates in split order. A single split
+  keeps the current code path.
+- **Expected gain:** A prototype doing exactly this, run on TYR167, took
+  20.5 s and 25.3 s for the two big calls where the current code took 32.5 s
+  and 36.0 s in the same session (thread section 17.8 s and 22.6 s; the
+  residue went from 90.1 s to 67.2 s). The same ratio on the six big calls is
+  about 85 s; allowing for the slower split of each pair setting the pace,
+  expect 65-85 s, 16-21% of `residues`. Nothing on `overhead` or `segment`.
+  The gain needs a second idle core: `qfit_protein --nproc N` on an N-core
+  machine already keeps every core busy with other residues, so there the
+  gain shrinks towards zero (two threads then share one core while both big
+  splits run). The benchmark runs residues serially, so it shows the full
+  gain; this should be said in the pull request.
+- **Output risk:** The problems, their data and the solver settings are the
+  ones built today, each OSQP instance is separate and deterministic, and the
+  results are applied in the same order, so the arithmetic is unchanged. In
+  the prototype the SHA-256 of the returned weights and the objective value
+  were equal to the serial run's for all 4 QP calls of TYR167 (2 of them
+  split). Things that could break it: cvxpy's canonicalization is not
+  documented as thread-safe, so only `solve_via_data` may run in the threads;
+  `prob.solve()` picks its solver by default, so check that it is OSQP with
+  the same options as the explicit `cp.OSQP` path (compare `data` from both
+  for one problem); an exception or a non-optimal status in a thread must
+  surface the way it does now. No change to tolerances, problem formulation
+  or split rule.
+- **Result:**
