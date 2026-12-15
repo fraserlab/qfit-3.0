@@ -502,10 +502,11 @@ def main():
 
     # Which atoms fall below cutoff?
     mask = structure.q < args.occ_cutoff
-    n_removed = np.sum(mask)
 
-    # Get list of all non-hetatom residue
-    n_removed = 0  # keep track of the residues we are removing
+    # Number of residues that lose atoms to the cutoff. The refinement scripts
+    # repeat their refine-and-cull loop until this count is at most 1, so it
+    # must not include residues that are only renormalized.
+    n_removed = 0
     # Loop through structure, redistributing occupancy from altconfs below cutoff to above cutoff
     for chain in structure:
         for residue in chain:
@@ -514,8 +515,10 @@ def main():
             elif args.run_rotamer:
                 collapse_conformers_by_rotamer(residue, args.angle_tol)
             else:
+                # Test before redistributing, which raises the occupancies.
+                if np.any(residue.q < args.occ_cutoff):
+                    n_removed += 1
                 redistribute_occupancies_by_residue(residue, args.occ_cutoff)
-                n_removed += 1
 
     # Create structure without low occupancy confs (culling)
     structure = structure.copy().get_selected_structure(~mask).reorder()
@@ -529,7 +532,9 @@ def main():
     structure.tofile(output_file)
 
     print(
-        f"normalize_occupancies: {n_removed} atoms had occ < {args.occ_cutoff} and were removed."
+        f"normalize_occupancies: {n_removed} residues had atoms with "
+        f"occ < {args.occ_cutoff}, which were removed."
     )
-    print(n_removed)  # for post_refine_phenix.sh
+    # Last line of output is read by the qfit_final_refine_*.sh scripts.
+    print(n_removed)
 
