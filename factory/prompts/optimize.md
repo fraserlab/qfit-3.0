@@ -24,12 +24,12 @@ Implement it, let the gate measure it, and merge it only if the gate passes.
    `perf: <what changed> (<item ID>)`. The body gives the idea in two or three
    sentences, a before/after table per stage from `gate.json`, the statement
    that output is identical, and the test results line. After creating the PR,
-   add its number to the backlog entry, commit, push, and merge with
-   `$FACTORY_MERGE`. (Backlog-only commits after the gate are allowed.)
+   add its number to the backlog entry, commit, push, and request the
+   merge. (Backlog-only commits after the gate are allowed.)
 6. Gate failed and you cannot fix it within the idea, or the premise was
    wrong: throw the code change away (`git reset --hard origin/main`), update
    the backlog entry to status `rejected` with the measured numbers and the
    reason in one or two sentences, commit, push, open a pull request titled
-   `factory: reject <item ID>`, request the gate in `docs` mode, and then merge
-   it with `$FACTORY_MERGE`. A measured "no" is a good result; record it
+   `factory: reject <item ID>`, request the gate in `docs` mode, and then request
+   the merge. A measured "no" is a good result; record it
    plainly. Do not retry variations of the idea more than twice.
