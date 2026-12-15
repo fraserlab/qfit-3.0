@@ -252,7 +252,7 @@ status line must be written exactly as shown, because the job runner parses it.
   replaces `np.allclose` by three scalar comparisons on every call; E shares
   one `SpaceGroup` per symbol (symmetry operations read-only) and still
   builds a `UnitCell` per structure, since unit cells are modified in place.
-  PR #PRNUM.
+  PR #30.
 
 ## OPT-005: Solve the independent QP splits of solve_qp concurrently
 - **Status:** open
