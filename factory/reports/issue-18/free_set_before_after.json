@@ -1,0 +1,20 @@
+{
+  "cctbx": "2026.11",
+  "mtz": "1G8A.mtz",
+  "before (xray_data.r_free_flags.generate=True)": {
+    "reflections": 42656,
+    "free_in_mtz": 2133,
+    "free_used": 2000,
+    "free_used_percent": 4.69,
+    "free_used_that_were_free_in_mtz": 100,
+    "flags_identical": 38723
+  },
+  "after (no generate argument)": {
+    "reflections": 42656,
+    "free_in_mtz": 2133,
+    "free_used": 2133,
+    "free_used_percent": 5.0,
+    "free_used_that_were_free_in_mtz": 2133,
+    "flags_identical": 42656
+  }
+}
