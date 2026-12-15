@@ -26,4 +26,4 @@ not implement anything in this job.
 5. If you found nothing worth adding, change nothing and say so.
 6. Otherwise commit, push the branch, open a pull request titled
    `factory: backlog update <date>`, request the gate in `docs` mode, and when it has passed
-   merge with `$FACTORY_MERGE`.
+   request the merge.

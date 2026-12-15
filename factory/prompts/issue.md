@@ -3,7 +3,8 @@
 The item under "This run" is an issue number in this repository. It was
 written by the repository owner and labelled `factory`.
 
-1. Read it: `gh issue view <N> --comments`.
+1. Read it: it is in `.factory/issue.md`, which holds the issue and the
+   owner's own comments. Do not fetch the issue or its comments from GitHub.
 2. Reproduce the problem with a failing test or a short script before changing
    anything. Test data lives in `tests/data/`, `tests/*_test/` and `example/`.
    If the issue asks for a feature or an analysis rather than a bug fix, write
@@ -23,7 +24,7 @@ written by the repository owner and labelled `factory`.
    a URL pinned to the commit that contains it:
    `https://raw.githubusercontent.com/<owner>/<repo>/<commit sha>/factory/reports/issue-<N>/<file>.png`
    and state the key numbers in text as well, so the PR reads without the
-   images. Then merge with `$FACTORY_MERGE`.
+   images. Then request the merge.
 7. If you cannot reproduce the problem, cannot fix it, the issue is too vague
    to act on, or the gate keeps failing: merge nothing. Comment on the issue
    with what you tried, what you found, and the specific question or decision

@@ -70,11 +70,20 @@ git -C "$FACTORY_REPO" worktree add -q -b "$BRANCH" "$WT" "$FACTORY_REMOTE/$FACT
 
 case "$JOB" in
   optimize) echo $(( $(cat "$ATTEMPTS/$ID" 2>/dev/null || echo 0) + 1 )) > "$ATTEMPTS/$ID" ;;
-  issue) gh issue edit "$ID" --add-label factory:in-progress >/dev/null || die "cannot claim issue #$ID" ;;
+  issue)
+    gh issue edit "$ID" --add-label factory:in-progress >/dev/null || die "cannot claim issue #$ID"
+    # Hand the agent the issue as a file holding only what the owner wrote.
+    # Anyone can comment on a public repository; those comments never reach
+    # the agent, which is also denied fetching the issue itself.
+    mkdir -p "$WT/.factory"
+    ME="$(gh api user --jq .login)" || die "cannot determine my GitHub login"
+    gh issue view "$ID" --json number,title,body,author,comments \
+      | ME="$ME" "$FACTORY_ENV_PREFIX/bin/python" "$FACTORY_BASELINE/factory/bin/issue_brief.py" > "$WT/.factory/issue.md" \
+      || die "cannot prepare issue #$ID (not authored by $ME?)" ;;
 esac
 
-export FACTORY_GATE="$FACTORY_BASELINE/factory/bin/gate.sh"
-export FACTORY_MERGE="$FACTORY_BASELINE/factory/bin/merge.sh"
+FACTORY_GATE="$FACTORY_BASELINE/factory/bin/gate.sh"
+FACTORY_MERGE="$FACTORY_BASELINE/factory/bin/merge.sh"
 PROMPT="$(cat "$FACTORY_BASELINE/factory/prompts/_common.md" "$FACTORY_BASELINE/factory/prompts/$JOB.md")
 
 ## This run
@@ -83,7 +92,6 @@ PROMPT="$(cat "$FACTORY_BASELINE/factory/prompts/_common.md" "$FACTORY_BASELINE/
 - Worktree (your working directory): $WT
 - Branch: $BRANCH (already created from $FACTORY_REMOTE/$FACTORY_BASE)
 - GitHub repository: $GH_REPO (already selected for gh through GH_REPO)
-- Merge: $FACTORY_MERGE
 - Python environment: $FACTORY_ENV_PREFIX"
 
 # run_agent <prompt> [extra claude args]: one agent turn, with a time limit.
@@ -102,31 +110,64 @@ run_agent() {
   log "agent exited with status $rc"
 }
 
-# The agent does not run the gate. It asks for it by writing the mode to
-# .factory/gate-request and ending its turn; the gate then runs here, with no
-# time limit, and the agent's conversation is resumed with the verdict.
-REQ="$WT/.factory/gate-request"; MAX_GATES="${FACTORY_MAX_GATES:-4}"; gates=0
-rm -f "$REQ"
+# The agent neither runs the gate nor merges. It asks, by writing a file and
+# ending its turn:
+#   .factory/gate-request   one word: optimize | issue | docs
+#   .factory/merge-request  the number of the pull request to merge
+# The gate and the merge both happen here. A merge is allowed only for the
+# commit this process itself just saw the gate pass, which it remembers in
+# shell variables; no file the agent can write is consulted.
+REQ="$WT/.factory/gate-request"; MREQ="$WT/.factory/merge-request"
+MAX_GATES="${FACTORY_MAX_GATES:-4}"; gates=0; merge_tries=0
+gated_head=""; gated_base=""
+mkdir -p "$WT/.factory"; rm -f "$REQ" "$MREQ"
 run_agent "$PROMPT"
-while [ $rc -eq 0 ] && [ -f "$REQ" ]; do
-  mode="$(tr -d '[:space:]' < "$REQ")"; rm -f "$REQ"
-  gates=$(( gates + 1 ))
-  if [ $gates -gt "$MAX_GATES" ]; then
-    log "gate requested more than $MAX_GATES times; ending run"; break
+while [ $rc -eq 0 ]; do
+  if [ -f "$MREQ" ]; then
+    pr="$(tr -d '[:space:]' < "$MREQ")"; rm -f "$MREQ" "$REQ"
+    merge_tries=$(( merge_tries + 1 ))
+    [ $merge_tries -le 3 ] || { log "too many merge requests; ending run"; break; }
+    if [ -z "$gated_head" ]; then
+      out="refused: the most recent gate run of this job did not pass (or none was run)"
+    else
+      out="$("$FACTORY_MERGE" "$WT" "$pr" "$gated_head" "$gated_base" "$BRANCH" 2>&1)"; mrc=$?
+      if [ $mrc -eq 0 ]; then
+        log "merged PR #$pr"; printf '\n--- merged PR #%s ---\n' "$pr" >> "$RUNLOG"
+        run_agent "Pull request #$pr has been merged. Do any remaining cleanup the job calls for, then give your final summary. No further gate or merge requests will be acted on." --continue
+        break
+      fi
+    fi
+    log "merge of PR #$pr not done: $out"; printf '\n--- merge refused ---\n%s\n' "$out" >> "$RUNLOG"
+    run_agent "The merge you requested for pull request #$pr was not done. Reason: $out" --continue
+  elif [ -f "$REQ" ]; then
+    mode="$(tr -d '[:space:]' < "$REQ")"; rm -f "$REQ"
+    gates=$(( gates + 1 )); gated_head=""; gated_base=""
+    [ $gates -le "$MAX_GATES" ] || { log "gate requested more than $MAX_GATES times; ending run"; break; }
+    case "$mode" in
+      optimize|issue|docs)
+        log "running gate $gates ($mode)"
+        record="$FACTORY_LOGS/$NAME.gate-$gates.json"
+        head_before="$(git -C "$WT" rev-parse HEAD)"
+        base_before="$(git -C "$FACTORY_REPO" rev-parse "$FACTORY_REMOTE/$FACTORY_BASE")"
+        FACTORY_GATE_OUT="$record" "$FACTORY_GATE" "$WT" "$mode" > "$WT/.factory/gate.out" 2>&1; grc=$?
+        cp "$record" "$WT/.factory/gate.json" 2>/dev/null   # for the agent to read
+        if [ $grc -eq 0 ] && [ "$(git -C "$WT" rev-parse HEAD)" = "$head_before" ]; then
+          verdict=PASSED; gated_head="$head_before"
+          gated_base="$(git -C "$FACTORY_REPO" rev-parse "$FACTORY_REMOTE/$FACTORY_BASE")"
+          [ "$gated_base" = "$base_before" ] || { verdict=FAILED; gated_head=""; }
+        else
+          verdict=FAILED
+        fi
+        log "gate $gates ($mode) $verdict"
+        printf '\n--- gate %s (%s): %s ---\n' "$gates" "$mode" "$verdict" >> "$RUNLOG"
+        msg="The gate you requested (mode: $mode) has finished: $verdict. The verdict and every measurement are in .factory/gate.json; the gate's own output is in .factory/gate.out. This was gate run $gates of at most $MAX_GATES for this job. Carry on with the job from the step after the gate." ;;
+      *) msg="The gate request was not understood: .factory/gate-request must contain exactly one of optimize, issue or docs. Write it again and end your turn." ;;
+    esac
+    run_agent "$msg" --continue
+  else
+    break
   fi
-  case "$mode" in
-    optimize|issue|docs)
-      log "running gate $gates ($mode)"
-      "$FACTORY_GATE" "$WT" "$mode" > "$WT/.factory/gate.out" 2>&1; grc=$?
-      verdict="$( [ $grc -eq 0 ] && echo PASSED || echo FAILED )"
-      log "gate $gates ($mode) $verdict"
-      printf '\n--- gate %s (%s): %s ---\n' "$gates" "$mode" "$verdict" >> "$RUNLOG"
-      msg="The gate you requested (mode: $mode) has finished: $verdict. The verdict and every measurement are in .factory/gate.json; the gate's own output is in .factory/gate.out. This was gate run $gates of at most $MAX_GATES for this job. Carry on with the job from the step after the gate." ;;
-    *) msg="The gate request was not understood: .factory/gate-request must contain exactly one of optimize, issue or docs. Write it again and end your turn." ;;
-  esac
-  run_agent "$msg" --continue
 done
-[ -f "$WT/.factory/gate.json" ] && cp "$WT/.factory/gate.json" "$FACTORY_LOGS/$NAME.gate.json"
 
 # An issue the agent neither closed nor handed over must not be retried forever.
 if [ "$JOB" = issue ]; then

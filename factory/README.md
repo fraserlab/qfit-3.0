@@ -21,7 +21,7 @@ Jobs never overlap, and a job with nothing to do exits before starting an agent.
   the file to resume.
 - **Run a job now:** `factory/bin/run-job.sh issue` (or `optimize`, `scout`).
 - **See what happened:** `~/Library/Logs/qfit-factory/`. Each run has a log
-  and, if it reached the gate, a `.gate.json` with every measurement.
+  and, for each gate run, a `.gate-N.json` with every measurement.
 - **Install / remove the schedule:** `factory/bin/install.sh install`,
   `uninstall`, or `status`.
 - **Undo a merge:** every merge is one squash commit; `git revert <sha>`.
@@ -34,11 +34,25 @@ Jobs never overlap, and a job with nothing to do exits before starting an agent.
 | `issue` | issue fixes | No test that passes on `main` fails or is skipped on the branch; no new test fails. |
 | `optimize` | optimizations | The `issue` checks; no passing test removed; benchmark median total at least 5% faster over 3 interleaved runs; no stage slower by more than 5% and 0.5 s; output model identical to `main`'s. |
 
-Agents do not run the gate themselves: they ask for it and end their turn,
-`run-job.sh` runs it with no time limit, then resumes the agent with the
-verdict. `factory/bin/merge.sh` refuses to merge unless the gate passed for the commit
-being merged and `main` has not moved since. Agents are denied `gh pr merge`
-directly (`factory/settings.json`). The gate and merge scripts always run from
+Agents neither run the gate nor merge. They ask, by writing
+`.factory/gate-request` or `.factory/merge-request` and ending their turn;
+`run-job.sh` runs the gate (no time limit) and does the merge itself, then
+resumes the agent with the outcome. A merge happens only for the commit the
+runner just saw the gate pass, from the run's own branch, with `main`
+unmoved. The runner keeps that in memory; the verdict files it writes are
+records, not something the merge consults.
+
+The issue job gives its agent only what the repository owner wrote: the issue
+and the owner's comments, as a file. Comments by anyone else are dropped, and
+agents are denied reading issues or comments from GitHub
+(`factory/settings.json`).
+
+**Limits.** Agents run as your macOS user with your GitHub login. The rules
+above are enforced by the runner and by Claude Code's permission settings,
+not by the operating system: an agent that set out to defeat them could, for
+example by calling the GitHub API from a script. To make that impossible, run
+the agents under credentials that cannot merge (a separate GitHub account
+with write access, plus a ruleset on `main` that only lets you merge). The gate and merge scripts always run from
 a separate checkout of `main`, so a branch cannot change the rules it is
 judged by.
 

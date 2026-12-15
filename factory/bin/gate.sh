@@ -9,8 +9,9 @@
 #   optimize  issue checks, plus: benchmark at least FACTORY_MIN_SPEEDUP faster
 #             than the base branch and the benchmark's output model identical
 #
-# Writes <worktree>/.factory/gate.json and exits 0 only on a pass. merge.sh
-# refuses to merge without a passing gate.json for the commit being merged.
+# Writes the verdict to $FACTORY_GATE_OUT (default <worktree>/.factory/gate.json)
+# and exits 0 only on a pass. The exit status, as seen by run-job.sh, is what
+# authorizes a merge; the verdict file is a record, not a credential.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/common.sh"
@@ -20,7 +21,10 @@ MODE="${2:?usage: gate.sh <worktree> <optimize|issue|docs>}"
 case "$MODE" in optimize|issue|docs) ;; *) die "unknown mode '$MODE'";; esac
 
 OUT="$WT/.factory"; WORK="$OUT/gate"
-rm -rf "$WORK" "$OUT/gate.json"; mkdir -p "$WORK"
+# The runner points FACTORY_GATE_OUT outside the worktree, where the agent has
+# no business; the worktree copy it hands back is for reading only.
+VERDICT="${FACTORY_GATE_OUT:-$OUT/gate.json}"
+rm -rf "$WORK" "$VERDICT"; mkdir -p "$WORK"
 
 git -C "$FACTORY_REPO" fetch -q "$FACTORY_REMOTE" || die "git fetch failed"
 BASE_SHA="$(git -C "$FACTORY_REPO" rev-parse "$FACTORY_REMOTE/$FACTORY_BASE")"
@@ -28,7 +32,7 @@ HEAD_SHA="$(git -C "$WT" rev-parse HEAD)"
 
 fail_early() {  # record a failure that needs no measurements
   "${FACTORY_ENV_PREFIX:-/usr}/bin/python" "$HERE/gate_check.py" --mode "$MODE" --head "$HEAD_SHA" \
-    --base "$BASE_SHA" --dir "$WORK" --out "$OUT/gate.json" --early-failure "$1"
+    --base "$BASE_SHA" --dir "$WORK" --out "$VERDICT" --early-failure "$1"
   log "GATE FAIL: $1"; exit 1
 }
 
@@ -48,6 +52,8 @@ if [ "$MODE" = docs ]; then
 else
   [ "$(git -C "$FACTORY_BASELINE" rev-parse HEAD 2>/dev/null)" = "$BASE_SHA" ] \
     || fail_early "baseline worktree is not at $FACTORY_REMOTE/$FACTORY_BASE; run 'run-job.sh refresh'"
+  git -C "$FACTORY_BASELINE" diff --quiet HEAD \
+    || fail_early "baseline worktree has modified files; it must match $FACTORY_REMOTE/$FACTORY_BASE exactly"
 
   # Base-branch build and test results are cached per commit.
   BC="$FACTORY_CACHE/base/$BASE_SHA"; mkdir -p "$BC"
@@ -81,8 +87,8 @@ else
 fi
 
 "$FACTORY_ENV_PREFIX/bin/python" "$HERE/gate_check.py" --mode "$MODE" --head "$HEAD_SHA" --base "$BASE_SHA" \
-  --dir "$WORK" --out "$OUT/gate.json" --repeats "$FACTORY_BENCH_REPEATS" \
+  --dir "$WORK" --out "$VERDICT" --repeats "$FACTORY_BENCH_REPEATS" \
   --min-speedup "$FACTORY_MIN_SPEEDUP" --stage-slack "$FACTORY_STAGE_SLACK" --stage-slack-abs "$FACTORY_STAGE_SLACK_ABS"
 rc=$?
-[ $rc -eq 0 ] && log "GATE PASS ($MODE) $HEAD_SHA" || log "GATE FAIL ($MODE) $HEAD_SHA; see $OUT/gate.json"
+[ $rc -eq 0 ] && log "GATE PASS ($MODE) $HEAD_SHA" || log "GATE FAIL ($MODE) $HEAD_SHA; see $VERDICT"
 exit $rc
