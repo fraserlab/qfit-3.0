@@ -4,6 +4,7 @@ import inspect
 import logging
 import sys
 from abc import ABC, abstractmethod
+from concurrent.futures import ThreadPoolExecutor
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Optional, cast  # pylint: disable=unused-import
 
@@ -317,6 +318,7 @@ class CVXPYSolver(QPSolver, MIQPSolver):
         valid_conformers = len(self.valid_indices)
         self._weights = np.zeros(valid_conformers)
         splits = valid_conformers // split_threshold + 1  # number of splits
+        problems = []
         for split in range(splits):
             # take every splits-th element with split as an offset, guaranteeing full coverage
             P = self.quad_obj[split::splits, split::splits]
@@ -326,7 +328,29 @@ class CVXPYSolver(QPSolver, MIQPSolver):
             objective = cp.Minimize(0.5 * cp.quad_form(w, cp.psd_wrap(P)) + q.T @ w)
             constraints = [w >= np.zeros(m), np.ones(m).T @ w <= 1]
             prob = cp.Problem(objective, constraints)
-            prob.solve()
+            problems.append((prob, w))
+
+        if splits == 1:
+            problems[0][0].solve()
+        else:
+            # The splits are independent problems, so the solver can work on
+            # all of them at once. These are the three steps prob.solve() takes
+            # with its defaults; only the middle one (the solver itself, which
+            # releases the GIL) runs in the threads, cvxpy's canonicalization
+            # and the unpacking of the results stay in this thread.
+            compiled = [prob.get_problem_data(None) for prob, _ in problems]
+            with ThreadPoolExecutor(max_workers=splits) as pool:
+                futures = [
+                    pool.submit(chain.solve_via_data, prob, data, True, False, {})
+                    for (prob, _), (data, chain, _) in zip(problems, compiled)
+                ]
+            for (prob, _), (_, chain, inverse_data), future in zip(
+                problems, compiled, futures
+            ):
+                # result() re-raises what the solver raised in its thread
+                prob.unpack_results(future.result(), chain, inverse_data)
+
+        for split, (prob, w) in enumerate(problems):
             # I'm not sure why objective_values is calculated this way, but doing
             # so to be compatible with the former CPLEXSolver class
             self._objective_value += 2 * prob.value + self.target.T @ self.target
