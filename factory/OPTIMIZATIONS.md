@@ -255,7 +255,7 @@ status line must be written exactly as shown, because the job runner parses it.
   PR #30.
 
 ## OPT-005: Solve the independent QP splits of solve_qp concurrently
-- **Status:** open
+- **Status:** merged
 - **Where:** src/qfit/solvers.py, `CVXPYSolver.solve_qp`
 - **Evidence:** Scout 2026-12-14 (second run of the day). `--stages residues`
   without the profiler, with wall-clock timers around the solver calls:
@@ -299,4 +299,13 @@ status line must be written exactly as shown, because the job runner parses it.
   for one problem); an exception or a non-optimal status in a thread must
   surface the way it does now. No change to tolerances, problem formulation
   or split rule.
-- **Result:**
+- **Result:** Gate 2026-12-16, median of 3 runs, main -> branch:
+  `residues` 453.69 s -> 377.46 s, `overhead` 4.05 s -> 3.88 s, `segment`
+  2.38 s -> 2.35 s, total 460.18 s -> 383.69 s (16.6% faster, 1.20x). Output
+  model identical; tests 270 passed, 0 failed (main: 258 passed). Implemented
+  as described, except that `get_problem_data` is called with `solver=None`,
+  the argument `prob.solve()` itself passes, so the solver choice and data
+  are the default path's by construction. A single split still goes through
+  `prob.solve()`. The benchmark runs residues serially on an otherwise idle
+  machine; with `qfit_protein --nproc N` keeping every core busy, the gain
+  shrinks towards zero.
