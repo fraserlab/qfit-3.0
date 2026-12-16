@@ -308,4 +308,4 @@ status line must be written exactly as shown, because the job runner parses it.
   are the default path's by construction. A single split still goes through
   `prob.solve()`. The benchmark runs residues serially on an otherwise idle
   machine; with `qfit_protein --nproc N` keeping every core busy, the gain
-  shrinks towards zero.
+  shrinks towards zero. PR #33.
