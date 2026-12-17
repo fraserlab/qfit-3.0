@@ -293,6 +293,51 @@ class TestCctbxDensityResolution(TransformerUnitBase):
                 [residue.coor], [residue.b])
             np.testing.assert_allclose(density2, density, atol=1e-10)
 
+    def test_conformers_local_densities(self):
+        # qFit reads the density of a conformer only inside the mask of the
+        # conformers, so it is computed on the part of the box that holds
+        # them; there it must be what the whole box gives
+        for d_min in (1.0, 1.8, 3.0):
+            structure, xmap = self._get_p1_inputs(d_min)
+            residue = structure.extract("resi", 5)
+            t = self._get_qfit_transformer(
+                residue, xmap.extract(residue.coor, padding=8.0))
+            rmask = 0.5 + d_min / 3.0
+            rng = np.random.default_rng(0)
+            coor_set = [residue.coor + rng.normal(0, 0.2, residue.coor.shape)
+                        for _ in range(3)]
+            b_set = [residue.b, residue.b * 0.5, residue.b * 1.5]
+            mask = t.get_conformers_mask(coor_set, rmask)
+            assert t._get_local_fft_box(coor_set, rmask) is not None
+            full = list(t.get_conformers_densities(coor_set, b_set))
+            local = list(t.get_conformers_local_densities(
+                coor_set, b_set, rmask))
+            assert len(local) == 3
+            for d_full, d_local in zip(full, local):
+                assert d_local.shape == d_full.shape == mask.shape
+                # the two differ by what comes back in through the faces of
+                # their periodic grids, which the margin keeps small
+                np.testing.assert_allclose(
+                    d_local[mask], d_full[mask], atol=0.03)
+                cc = np.corrcoef(d_local[mask], d_full[mask])[0, 1]
+                assert cc > 0.999, f"d_min={d_min} cc={cc}"
+                assert d_full[mask].max() > 1.0
+            # nothing is computed far from the atoms
+            assert (local[0] == 0).mean() > 0.3
+
+    def test_conformers_local_densities_whole_cell(self):
+        # in a map of the whole unit cell the grid is the crystal's, and
+        # the density is computed on all of it
+        pdb_multi, _ = self._get_start_models("GNNAFNS")
+        fmodel_mtz = self._create_fmodel(pdb_multi, high_resolution=1.8)
+        structure, xmap = self._load_qfit_inputs(pdb_multi, fmodel_mtz)
+        assert xmap.is_canonical_unit_cell()
+        t = self._get_qfit_transformer(structure, xmap)
+        (full,) = t.get_conformers_densities([structure.coor], [structure.b])
+        (local,) = t.get_conformers_local_densities(
+            [structure.coor], [structure.b], 1.1)
+        np.testing.assert_array_equal(local, full)
+
     def test_density_in_extracted_map_below_first_reflection(self):
         # The crystal has no Fourier terms between F(000) and its first
         # reflection, so the low-resolution limit must not take anything

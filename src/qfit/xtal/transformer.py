@@ -519,6 +519,14 @@ class Transformer(_BaseTransformer):
         if not xrs.unit_cell().is_similar_to(fft_cell):
             # a structure set up for the grid of the map itself
             n_real = (nx, ny, nz)
+        return self._sample_density(xrs, n_real)[:nx, :ny, :nz]
+
+    def _sample_density(self, xrs, n_real):
+        """
+        Density of an xray structure on a grid of n_real points over its
+        unit cell, limited to the resolution of the map (see
+        _get_fourier_filter), as a numpy array indexed (x, y, z).
+        """
         u_extra, fourier_filter = self._get_fourier_filter(
             xrs.unit_cell(), n_real)
         sampled_density = xray_ext.sampled_model_density(
@@ -539,7 +547,99 @@ class Transformer(_BaseTransformer):
             coeffs = scipy.fft.rfftn(density)
             coeffs *= fourier_filter
             density = scipy.fft.irfftn(coeffs, s=density.shape)
-        return density[:nx, :ny, :nz]
+        return density
+
+    def _get_local_fft_box(self, coor_set, rmax):
+        """
+        The part of the map grid that holds every point within rmax of an
+        atom of the conformers, and the grid to compute their density on.
+
+        Returns (lo, size, n_fft, shift): first grid point and number of
+        grid points of the part along each axis, the periodic grid for the
+        FFT (the part plus the margin of _get_fft_n_real, rounded up), and
+        the Cartesian shift that puts grid point lo at the origin.  None if
+        that grid would not be smaller than the one for the whole map.
+        """
+        xrs, dxyz = self._get_xray_structure_in_box()
+        uc_box = xrs.unit_cell()
+        n_real = np.array(self.xmap.n_real())
+        active = self.structure.active
+        n_active = int(np.sum(active))
+        coor = np.concatenate([
+            np.asarray(c) if len(c) == n_active else np.asarray(c)[active]
+            for c in coor_set])
+        coor = coor + np.array(dxyz[0])
+        frac_matrix = np.array(uc_box.fractionalization_matrix()).reshape(3, 3)
+        grid = (coor @ frac_matrix.T) * n_real
+        # grid planes per Angstrom along each axis
+        g = uc_box.reciprocal_metrical_matrix()
+        planes = np.sqrt(np.array(g[:3])) * n_real
+        d_min, _ = self._get_resolution_limits()
+        margin = max(self.FFT_MARGIN, self.FFT_MARGIN_D_MIN * d_min)
+        pad = np.ceil(rmax * planes).astype(int) + 1
+        lo = np.floor(grid.min(axis=0)).astype(int) - pad
+        hi = np.ceil(grid.max(axis=0)).astype(int) + pad
+        size = hi - lo + 1
+        n_fft = tuple(
+            scipy.fft.next_fast_len(int(n), real=True)
+            for n in size + np.ceil(margin * planes).astype(int))
+        if np.prod(n_fft) >= np.prod(self._get_fft_n_real()):
+            return None
+        shift = -np.array(uc_box.orthogonalize(tuple(lo / n_real)))
+        return lo, size, n_fft, shift
+
+    def get_conformers_local_densities(self, coor_set, b_set, rmax):
+        """
+        Like get_conformers_densities, for a caller that reads the densities
+        only within rmax of the atoms of the conformers: the values there
+        are the same, the rest of each array is zero.
+
+        The cost of a density is that of the FFTs that apply the resolution
+        limits, and it grows with the grid.  The conformers of one residue
+        or ligand fill a small part of the map that was cut out for them
+        (which also holds their surroundings), so the density is computed on
+        that part alone, with the same margin as for the whole map.
+        """
+        d_min, _ = self._get_resolution_limits()
+        local = None
+        if (len(coor_set) > 0 and d_min is not None
+                and not self.xmap.is_canonical_unit_cell()):
+            local = self._get_local_fft_box(coor_set, rmax)
+        if local is None:
+            yield from self.get_conformers_densities(coor_set, b_set)
+            return
+        if len(coor_set) != len(b_set):
+            raise RuntimeError(
+                "Coordinate and B-factor sets have different lengths."
+            )
+        lo, size, n_fft, shift = local
+        xrs_box, dxyz = self._get_xray_structure_in_box()
+        n_real = self.xmap.n_real()
+        ucp = xrs_box.unit_cell().parameters()
+        uc_local = unit_cell(
+            [ucp[i] * n_fft[i] / n_real[i] for i in range(3)] + list(ucp)[3:])
+        xrs = xrs_box.customized_copy(unit_cell=uc_local)
+        shift = np.array(dxyz[0]) + shift
+        active = self.structure.active
+        n_active = int(np.sum(active))
+        # where the part lies in the map, and the same points in the part
+        start = np.maximum(lo, 0)
+        stop = np.minimum(lo + size, n_real)
+        in_map = tuple(slice(a, b) for a, b in zip(start, stop))
+        in_part = tuple(slice(a - l, b - l) for a, b, l in zip(start, stop, lo))
+        for coor, b in zip(coor_set, b_set):
+            coor = np.asarray(coor)
+            if len(coor) != n_active:
+                coor = coor[active]
+            if len(b) != n_active:
+                b = b[active]
+            xrs.set_sites_cart(
+                flex_array.vec3_double((coor + shift).tolist()))
+            xrs.set_b_iso(values=flex_array.double(b))
+            density = np.zeros(n_real, dtype=np.float64)
+            density[in_map] = self._sample_density(xrs, n_fft)[in_part]
+            # FIXME workaround to match behavior in volume.py
+            yield np.swapaxes(density, 0, 2)
 
     def get_density(self, xrs=None):
         """

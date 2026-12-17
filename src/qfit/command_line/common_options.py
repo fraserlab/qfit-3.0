@@ -196,6 +196,17 @@ def get_base_argparser(description,
         help="Bulk solvent level in absolute values",
     )
     p.add_argument(
+        "--bic-noise-level",
+        dest="bic_noise_level",
+        default=0.15,
+        metavar="<float>",
+        type=float,
+        help="Error of the map in absolute values (e/A^3) assumed by the "
+        "BIC selection of the number of conformers: a conformer that lowers "
+        "the residual by less than this is not added. 0 compares residuals "
+        "by their ratio alone. Not used with cryo-EM maps.",
+    )
+    p.add_argument(
         "-c",
         "--cardinality",
         default=5,
