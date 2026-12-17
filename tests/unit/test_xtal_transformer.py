@@ -293,6 +293,60 @@ class TestCctbxDensityResolution(TransformerUnitBase):
                 [residue.coor], [residue.b])
             np.testing.assert_allclose(density2, density, atol=1e-10)
 
+    def test_density_in_extracted_map_below_first_reflection(self):
+        # The crystal has no Fourier terms between F(000) and its first
+        # reflection, so the low-resolution limit must not take anything
+        # out of a box there.  A 6 A cell with data from 6 A makes the
+        # effect large: with the limit applied to every term of the box
+        # beyond 6 A, the density of the box is about 0.3 e/A^3 below that
+        # of the full cell around the atoms.
+        pdb_multi, _ = self._get_serine_monomer_inputs()
+        d_min = 1.5
+        fmodel_mtz = self._create_fmodel(pdb_multi, high_resolution=d_min)
+        structure, xmap = self._load_qfit_inputs(pdb_multi, fmodel_mtz)
+        assert xmap.resolution.low == pytest.approx(6.0, abs=0.01)
+        t_full = self._get_qfit_transformer(structure, xmap)
+        t_full.density()
+        expected = t_full.xmap.extract(structure.coor, padding=8.0).array
+        t_box = self._get_qfit_transformer(
+            structure, xmap.extract(structure.coor, padding=8.0))
+        mask = self._get_mask(t_box, d_min)
+        density = t_box.density()
+        difference = density[mask] - expected[mask]
+        # what is left are the copies in the neighbouring cells, which the
+        # box does not have
+        assert abs(difference.mean()) < 0.03, difference.mean()
+        assert np.abs(difference).max() < 0.15, np.abs(difference).max()
+
+    def test_density_in_extracted_map_keeps_low_resolution_limit(self):
+        # reflections that the crystal has but the map lacks are still
+        # removed from a box
+        structure, xmap = self._get_p1_inputs(1.8)
+        residue = structure.extract("resi", 5)
+        box = xmap.extract(residue.coor, padding=8.0)
+        t_all = self._get_qfit_transformer(residue, box)
+        density_all = t_all.density().copy()
+        first = 1 / np.sqrt(t_all._get_first_reflection_d_star_sq())
+        uc = xmap.unit_cell.to_cctbx()
+        assert first == pytest.approx(
+            max(uc.d(hkl) for hkl in [(1, 0, 0), (0, 1, 0), (0, 0, 1)]),
+            rel=1e-3)
+        box.resolution.low = 4.0
+        t_cut = self._get_qfit_transformer(residue, box)
+        density_cut = t_cut.density()
+        _, fourier_filter = t_cut._get_fourier_filter(
+            t_cut._get_xray_structure_in_box(fft_grid=True)[0].unit_cell(),
+            t_cut._get_fft_n_real())
+        # the constant term and its neighbours below the first reflection
+        # are kept, the range from there to 4 A is not
+        assert fourier_filter[0, 0, 0] == 1.0
+        assert fourier_filter[1, 0, 0] > 0
+        assert (fourier_filter == 0).sum() > (
+            t_all._get_fourier_filter(
+                t_all._get_xray_structure_in_box(fft_grid=True)[0].unit_cell(),
+                t_all._get_fft_n_real())[1] == 0).sum()
+        assert not np.allclose(density_cut, density_all, atol=1e-3)
+
     def test_density_without_resolution(self):
         # nothing to limit the density to: plain sum of the atoms
         structure, xmap = self._get_p1_inputs(1.8)

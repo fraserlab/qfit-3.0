@@ -286,15 +286,14 @@ class _BaseQFit(ABC):
         self._subtransformer.initialize()
         self._subtransformer.reset(full=True)
         self._subtransformer.density()
-        if self.options.em == False:
-            # Set the lowest values in the map to the bulk solvent level:
-            logger.debug("Setting bulk solvent level %f",
-                         self.options.bulk_solvent_level)
-            np.maximum(
-                self._subtransformer.xmap.array,
-                self.options.bulk_solvent_level,
-                out=self._subtransformer.xmap.array,
-            )
+        # The density of the neighbours is subtracted as it is.  It used to
+        # be raised to the bulk solvent level first, which took that level
+        # (0.3 e/A^3) off the target wherever the neighbours do not reach,
+        # including on the residue being fitted, while the conformer
+        # densities the target is compared with (see _convert) start from
+        # the same level.  The target was then offset from the models by a
+        # constant, which a fit absorbs with lower occupancies and sharper
+        # atoms.
 
         # Subtract the density:
         logger.debug("Histogram of input map: %s",

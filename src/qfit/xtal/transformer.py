@@ -431,6 +431,15 @@ class Transformer(_BaseTransformer):
             d_max = self.xmap.resolution.low
         return d_min, d_max
 
+    def _get_first_reflection_d_star_sq(self):
+        """
+        1/d^2 of the lowest-resolution reflection the crystal can have,
+        ignoring systematic absences: the longest of the spacings of (100),
+        (010) and (001).
+        """
+        g = self.xmap.unit_cell.to_cctbx().reciprocal_metrical_matrix()
+        return min(g[0], g[1], g[2]) * (1 - 1e-6)
+
     def _get_fourier_filter(self, unit_cell, n_real):
         """
         Set up what turns the sampled density into the density that a map
@@ -448,7 +457,9 @@ class Transformer(_BaseTransformer):
         returned here completes the calculation: it holds, for every Fourier
         coefficient of the grid, the factor that removes u_extra, or zero if
         the coefficient is outside the resolution range.  The constant term
-        is kept, so the density stays on an absolute scale.
+        is kept, so the density stays on an absolute scale; so are, for a box
+        cut out of the map, the coefficients below the first reflection of
+        the crystal.
 
         Returns (u_extra, filter); the filter is None if the resolution is
         unknown, in which case the density is summed without u_extra.
@@ -476,7 +487,18 @@ class Transformer(_BaseTransformer):
                 grid_resolution_factor=grid_resolution_factor)
             keep = d_star_sq <= (1 / d_min**2) * (1 + 1e-6)
             if d_max is not None:
-                keep &= d_star_sq >= (1 / d_max**2) * (1 - 1e-6)
+                too_low = d_star_sq < (1 / d_max**2) * (1 - 1e-6)
+                if not self.xmap.is_canonical_unit_cell():
+                    # A box cut out of the map has Fourier coefficients where
+                    # the crystal has none: below its first reflection.  The
+                    # map lacks nothing there except F(000), which the map
+                    # scaling puts back; in the box these coefficients hold
+                    # the slowly varying part of every atom, which adds up to
+                    # F(000) over the crystal.  They stay, as F(000) does in
+                    # the unit cell, and only the range of the reflections
+                    # that are missing from the map is removed.
+                    too_low &= d_star_sq >= self._get_first_reflection_d_star_sq()
+                keep &= ~too_low
             keep[0, 0, 0] = True
             fourier_filter = np.where(
                 keep, np.exp(2 * np.pi**2 * u_extra * np.where(keep, d_star_sq, 0)), 0.0)
