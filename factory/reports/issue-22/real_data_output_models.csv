@@ -1,0 +1,29 @@
+model,transformer,input_b,before_n_conformers,before_occupancies,before_b,after_n_conformers,after_occupancies,after_b
+1G8A ILE62,cctbx,7.51,2,0.44 0.54,9.77 8.79,3,0.44 0.29 0.27,6.35 7.32 4.39
+1G8A MET63,cctbx,12.09,2,0.55 0.3,12.73 23.59,3,0.32 0.34 0.34,10.89 16.32 10.89
+1G8A ASN64,cctbx,8.32,2,0.46 0.44,9.74 8.76,2,0.46 0.54,6.24 7.49
+1G8A GLY65,cctbx,7.93,1,0.85,10.31,1,1,10.31
+1G8A LEU66,cctbx,6.38,2,0.47 0.44,8.61 9.57,2,0.64 0.36,5.74 8.61
+1G8A LYS67,cctbx,17.8,2,0.33 0.51,23.14 20.83,2,0.56 0.44,16.02 23.14
+1G8A ASN68,cctbx,7.4,1,1,11.1,2,0.64 0.36,5.99 8.66
+1G8A PHE69,cctbx,9.25,1,0.88,13.88,1,1,12.03
+1G8A TRP97,cctbx,10.21,1,0.81,13.28,1,1,11.95
+1G8A ARG109,cctbx,22.45,1,0.81,29.18,3,0.26 0.45 0.29,7.36 31.91 34.14
+1G8A TYR167,cctbx,6.22,1,0.99,10.92,1,1,10.51
+1G8A ILE62,qfit,7.51,2,0.6 0.32,7.51 7.51,2,0.49 0.51,7.51 7.51
+1G8A MET63,qfit,12.09,3,0.4 0.2 0.2,12.09 12.09 12.09,3,0.35 0.28 0.37,12.09 12.09 12.09
+1G8A ASN64,qfit,8.32,1,0.86,8.32,2,0.58 0.42,8.32 8.32
+1G8A GLY65,qfit,7.93,1,0.79,7.93,3,0.39 0.25 0.35,7.93 7.93 7.93
+1G8A LEU66,qfit,6.38,2,0.62 0.24,6.38 6.38,2,0.68 0.32,6.38 6.38
+1G8A LYS67,qfit,17.8,1,0.81,17.8,2,0.57 0.43,17.8 17.8
+1G8A ASN68,qfit,7.4,2,0.72 0.2,7.4 7.4,2,0.8 0.2,7.4 7.4
+1G8A PHE69,qfit,9.25,1,0.8,9.25,1,0.93,9.25
+1G8A TRP97,qfit,10.21,1,0.76,10.21,1,0.96,10.21
+1G8A ARG109,qfit,22.45,1,0.75,22.45,1,0.95,22.45
+1G8A TYR167,qfit,6.22,1,0.79,6.22,1,0.88,6.22
+3NM0 ligand,cctbx,48.17,2,0.27 0.2,48.17 48.17,3,0.54 0.2 0.26,48.17 48.17 48.17
+3NM0 ligand,qfit,48.17,2,0.29 0.2,48.17 48.17,3,0.53 0.27 0.2,48.17 48.17 48.17
+5C40 ligand,cctbx,,qfit_ligand exited with 1,,,qfit_ligand exited with 1,,
+5C40 ligand,qfit,15.62,qfit_ligand exited with 1,,,the model qfit_ligand wrote is not the ligand,,
+5AGK ligand,cctbx,32.62,qfit_ligand exited with 1,,,the model qfit_ligand wrote is not the ligand,,
+5AGK ligand,qfit,32.62,the model qfit_ligand wrote is not the ligand,,,the model qfit_ligand wrote is not the ligand,,
