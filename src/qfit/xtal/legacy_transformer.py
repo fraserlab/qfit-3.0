@@ -178,9 +178,6 @@ _RADIAL_DENSITY_CACHE_SIZE = 20000
 class Transformer:
     """Transform a structure to a density."""
 
-    # Upper bound on memoized radial density tables (about 3 kB each).
-    _TABLE_CACHE_MAX = 8192
-
     def __init__(
         self,
         structure,
@@ -210,7 +207,6 @@ class Transformer:
         self._initialized = False
         self._derivative = False
         self._table_b = None
-        self._table_cache = {}
 
         if not simple and smax is None and self.xmap.resolution.high is not None:
             self.smax = 1 / (2 * self.xmap.resolution.high)
@@ -288,9 +284,18 @@ class Transformer:
         self._derivative = derivative
         elements = list(self.structure.e)
         bfactors = np.array(self.structure.b, dtype=np.float64)
-        self.radial_densities = np.ascontiguousarray(
-            [self._radial_density_table(e, b) for e, b in zip(elements, bfactors)]
-        )
+        if self.simple:
+            tables = [
+                self._simple_radial_density(e, b)[1]
+                for e, b in zip(elements, bfactors)
+            ]
+        else:
+            # _radial_density keeps its tables per (element, B, ...), so a
+            # rebuild after a B-factor change only integrates the new pairs.
+            tables = [
+                self._radial_density(e, b)[1] for e, b in zip(elements, bfactors)
+            ]
+        self.radial_densities = np.ascontiguousarray(tables)
         self._table_b = bfactors
 
         if derivative:
@@ -305,25 +310,6 @@ class Transformer:
                 )
 
         self._initialized = True
-
-    def _radial_density_table(self, element, bfactor):
-        """Radial density of one atom, memoized on (element, B-factor).
-
-        Conformers of one residue share most of their B-factors, and the
-        integration in _radial_density is expensive, so each distinct
-        (element, B) pair is computed once per transformer.
-        """
-        key = (element, float(bfactor))
-        table = self._table_cache.get(key)
-        if table is None:
-            if self.simple:
-                table = self._simple_radial_density(element, bfactor)[1]
-            else:
-                table = self._radial_density(element, bfactor)[1]
-            if len(self._table_cache) >= self._TABLE_CACHE_MAX:
-                self._table_cache.clear()
-            self._table_cache[key] = table
-        return table
 
     def _refresh_radial_densities(self):
         """Rebuild the lookup tables if structure.b changed since they were built."""
