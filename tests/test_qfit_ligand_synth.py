@@ -123,9 +123,10 @@ class TestQfitLigandSyntheticData(QfitLigandRunner, SyntheticMapRunner):
         the synthetic ZXI examples.
         """
         d_min = 1.0
-        # FIXME This should be >0.49 for both conformers, but the cctbx
-        # transformer currently loses sensitivity
-        MIN_OCC = 0.47
+        # The true occupancies are 0.5.  The range was [0.47, 0.5) while the
+        # target carried an offset that biased both estimates low (issue 22)
+        MIN_OCC = 0.49
+        MAX_OCC = 0.51
         # the standalone ZXI in P21 behaves similarly; since it's synthetic
         # data anyway the symmetry expansion behavior won't matter as much
         (pdb_multi, pdb_single) = self._get_start_models("ZXI_complex")
@@ -152,14 +153,14 @@ class TestQfitLigandSyntheticData(QfitLigandRunner, SyntheticMapRunner):
             qfit_ligand._solve_qp()
             assert len(qfit_ligand._occupancies) == 2
             assert (np.all(qfit_ligand._occupancies >= MIN_OCC) and
-                    np.all(qfit_ligand._occupancies < 0.5)), \
+                    np.all(qfit_ligand._occupancies <= MAX_OCC)), \
                 f"assertion failed for transformer {transformer} after QP"
             qfit_ligand._solve_miqp(
                 threshold=qfit_ligand.options.threshold,
                 cardinality=qfit_ligand.options._ligand_cardinality)
             assert len(qfit_ligand._occupancies) == 2
             assert (np.all(qfit_ligand._occupancies >= MIN_OCC) and
-                    np.all(qfit_ligand._occupancies < 0.5)), \
+                    np.all(qfit_ligand._occupancies <= MAX_OCC)), \
                 f"assertion failed for transformer {transformer} after MIQP"
 
 

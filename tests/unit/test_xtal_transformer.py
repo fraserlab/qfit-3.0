@@ -1,3 +1,4 @@
+import tempfile
 import time
 import os
 
@@ -173,6 +174,243 @@ class TestCctbxMasking(TransformerUnitBase):
                 #t.xmap.tofile(f"ASA_mask_{impl}.ccp4")
                 mask = t.xmap.array > 0
                 assert np.sum(mask) == mask_size
+
+
+class TestCctbxDensityResolution(TransformerUnitBase):
+    """
+    The CCTBX density must be the density a map at the resolution of the
+    data shows: no extra B-factor left in from the sampling, and the same
+    series termination.
+    """
+    IMPLEMENTATION = "cctbx"
+
+    def _get_p1_inputs(self, d_min):
+        # P1, so that every atom in the cell is in the model density
+        pdb_multi, _ = self._get_start_models("GNNAFNS")
+        pdb_p1 = tempfile.NamedTemporaryFile(suffix="-p1.pdb").name
+        with open(pdb_multi) as pdb_in, open(pdb_p1, "w") as pdb_out:
+            for line in pdb_in:
+                if line.startswith("CRYST1"):
+                    line = line[:55] + "P 1\n"
+                pdb_out.write(line)
+        fmodel_mtz = self._create_fmodel(pdb_p1, high_resolution=d_min)
+        return self._load_qfit_inputs(pdb_p1, fmodel_mtz)
+
+    def _get_qfit_transformer(self, structure, xmap):
+        # the arguments qfit.py passes when the resolution is known
+        return self._get_transformer(
+            structure, xmap.zeros_like(xmap),
+            smax=1 / (2 * xmap.resolution.high),
+            smin=1 / (2 * xmap.resolution.low),
+            simple=False)
+
+    def _get_mask(self, transformer, d_min):
+        transformer.reset(full=True)
+        transformer.mask(rmax=0.5 + d_min / 3.0)
+        mask = transformer.xmap.array > 0
+        transformer.reset(full=True)
+        return mask
+
+    def test_density_reproduces_fmodel_map(self):
+        # before the fix: 0.997, 0.936, 0.830 and 0.782
+        for d_min in (1.0, 1.8, 2.5, 3.0):
+            structure, xmap = self._get_p1_inputs(d_min)
+            t = self._get_qfit_transformer(structure, xmap)
+            mask = self._get_mask(t, d_min)
+            density = t.density()
+            cc = np.corrcoef(density[mask], xmap.array[mask])[0, 1]
+            assert cc > 0.999, f"d_min={d_min} cc={cc}"
+            # same answer when the limits come from the map itself
+            t2 = self._get_transformer(structure, xmap.zeros_like(xmap))
+            np.testing.assert_allclose(t2.density(), density, atol=1e-10)
+
+    def test_density_is_on_absolute_scale(self):
+        # the constant term is kept: the density integrates to the number
+        # of electrons in the model
+        structure, xmap = self._get_p1_inputs(1.8)
+        t = self._get_qfit_transformer(structure, xmap)
+        density = t.density()
+        xrs = structure.to_xray_structure(active_only=True)
+        xrs.scattering_type_registry(table="n_gaussian")
+        n_electrons = xrs.f_000()
+        voxel_volume = xrs.unit_cell().volume() / density.size
+        # (the sampling drops the far tails of the atoms, about 1.5%)
+        assert density.sum() * voxel_volume == pytest.approx(n_electrons, rel=0.02)
+
+    def test_density_full_cell_includes_symmetry_copies(self):
+        # a map of the whole unit cell holds every symmetry copy of the
+        # model; before the fix only the input copy was in the model map
+        # (cc 0.975 for this case, masked around the input copy alone)
+        pdb_multi, _ = self._get_start_models("GNNAFNS")
+        fmodel_mtz = self._create_fmodel(pdb_multi, high_resolution=1.8)
+        structure, xmap = self._load_qfit_inputs(pdb_multi, fmodel_mtz)
+        assert str(structure.crystal_symmetry.space_group_info()) == "P 1 21 1"
+        assert xmap.is_canonical_unit_cell()
+        t = self._get_qfit_transformer(structure, xmap)
+        mask = self._get_mask(t, 1.8)
+        density = t.density()
+        # the whole map, not only the region around the atoms
+        cc = np.corrcoef(density.ravel(), xmap.array.ravel())[0, 1]
+        assert cc > 0.999, cc
+        xrs = structure.to_xray_structure(active_only=True)
+        xrs.scattering_type_registry(table="n_gaussian")
+        voxel_volume = xrs.unit_cell().volume() / density.size
+        assert density.sum() * voxel_volume == pytest.approx(
+            xrs.f_000(), rel=0.02)
+        # the mask covers both copies
+        n_one_copy = self._get_mask_one_copy(structure, xmap, 1.8).sum()
+        assert mask.sum() > 1.9 * n_one_copy
+        # conformers go through the same expansion
+        (density2,) = t.get_conformers_densities(
+            [structure.coor], [structure.b])
+        np.testing.assert_allclose(density2, density, atol=1e-10)
+        mask2 = t.get_conformers_mask([structure.coor], 0.5 + 1.8 / 3.0)
+        assert np.array_equal(mask2, mask)
+
+    def _get_mask_one_copy(self, structure, xmap, d_min):
+        # mask of the input copy alone, from a box that is not the unit cell
+        box = xmap.extract(structure.coor, padding=3.0)
+        t = self._get_qfit_transformer(structure, box)
+        return self._get_mask(t, d_min)
+
+    def test_density_in_extracted_map(self):
+        # qFit computes densities on a box cut out of the map; the result
+        # must be the density of the same atoms in the full cell
+        for d_min in (1.0, 1.8, 3.0):
+            structure, xmap = self._get_p1_inputs(d_min)
+            residue = structure.extract("resi", 5)
+            t_full = self._get_qfit_transformer(residue, xmap)
+            t_full.density()
+            expected = t_full.xmap.extract(residue.coor, padding=8.0).array
+            t_box = self._get_qfit_transformer(
+                residue, xmap.extract(residue.coor, padding=8.0))
+            mask = self._get_mask(t_box, d_min)
+            density = t_box.density()
+            cc = np.corrcoef(density[mask], expected[mask])[0, 1]
+            assert cc > 0.997, f"d_min={d_min} cc={cc}"
+            # and get_conformers_densities gives the same array
+            (density2,) = t_box.get_conformers_densities(
+                [residue.coor], [residue.b])
+            np.testing.assert_allclose(density2, density, atol=1e-10)
+
+    def test_conformers_local_densities(self):
+        # qFit reads the density of a conformer only inside the mask of the
+        # conformers, so it is computed on the part of the box that holds
+        # them; there it must be what the whole box gives
+        for d_min in (1.0, 1.8, 3.0):
+            structure, xmap = self._get_p1_inputs(d_min)
+            residue = structure.extract("resi", 5)
+            t = self._get_qfit_transformer(
+                residue, xmap.extract(residue.coor, padding=8.0))
+            rmask = 0.5 + d_min / 3.0
+            rng = np.random.default_rng(0)
+            coor_set = [residue.coor + rng.normal(0, 0.2, residue.coor.shape)
+                        for _ in range(3)]
+            b_set = [residue.b, residue.b * 0.5, residue.b * 1.5]
+            mask = t.get_conformers_mask(coor_set, rmask)
+            assert t._get_local_fft_box(coor_set, rmask) is not None
+            full = list(t.get_conformers_densities(coor_set, b_set))
+            local = list(t.get_conformers_local_densities(
+                coor_set, b_set, rmask))
+            assert len(local) == 3
+            for d_full, d_local in zip(full, local):
+                assert d_local.shape == d_full.shape == mask.shape
+                # the two differ by what comes back in through the faces of
+                # their periodic grids, which the margin keeps small
+                np.testing.assert_allclose(
+                    d_local[mask], d_full[mask], atol=0.03)
+                cc = np.corrcoef(d_local[mask], d_full[mask])[0, 1]
+                assert cc > 0.999, f"d_min={d_min} cc={cc}"
+                assert d_full[mask].max() > 1.0
+            # nothing is computed far from the atoms
+            assert (local[0] == 0).mean() > 0.3
+
+    def test_conformers_local_densities_whole_cell(self):
+        # in a map of the whole unit cell the grid is the crystal's, and
+        # the density is computed on all of it
+        pdb_multi, _ = self._get_start_models("GNNAFNS")
+        fmodel_mtz = self._create_fmodel(pdb_multi, high_resolution=1.8)
+        structure, xmap = self._load_qfit_inputs(pdb_multi, fmodel_mtz)
+        assert xmap.is_canonical_unit_cell()
+        t = self._get_qfit_transformer(structure, xmap)
+        (full,) = t.get_conformers_densities([structure.coor], [structure.b])
+        (local,) = t.get_conformers_local_densities(
+            [structure.coor], [structure.b], 1.1)
+        np.testing.assert_array_equal(local, full)
+
+    def test_density_in_extracted_map_below_first_reflection(self):
+        # The crystal has no Fourier terms between F(000) and its first
+        # reflection, so the low-resolution limit must not take anything
+        # out of a box there.  A 6 A cell with data from 6 A makes the
+        # effect large: with the limit applied to every term of the box
+        # beyond 6 A, the density of the box is about 0.3 e/A^3 below that
+        # of the full cell around the atoms.
+        pdb_multi, _ = self._get_serine_monomer_inputs()
+        d_min = 1.5
+        fmodel_mtz = self._create_fmodel(pdb_multi, high_resolution=d_min)
+        structure, xmap = self._load_qfit_inputs(pdb_multi, fmodel_mtz)
+        assert xmap.resolution.low == pytest.approx(6.0, abs=0.01)
+        t_full = self._get_qfit_transformer(structure, xmap)
+        t_full.density()
+        expected = t_full.xmap.extract(structure.coor, padding=8.0).array
+        t_box = self._get_qfit_transformer(
+            structure, xmap.extract(structure.coor, padding=8.0))
+        mask = self._get_mask(t_box, d_min)
+        density = t_box.density()
+        difference = density[mask] - expected[mask]
+        # what is left are the copies in the neighbouring cells, which the
+        # box does not have
+        assert abs(difference.mean()) < 0.03, difference.mean()
+        assert np.abs(difference).max() < 0.15, np.abs(difference).max()
+
+    def test_density_in_extracted_map_keeps_low_resolution_limit(self):
+        # reflections that the crystal has but the map lacks are still
+        # removed from a box
+        structure, xmap = self._get_p1_inputs(1.8)
+        residue = structure.extract("resi", 5)
+        box = xmap.extract(residue.coor, padding=8.0)
+        t_all = self._get_qfit_transformer(residue, box)
+        density_all = t_all.density().copy()
+        first = 1 / np.sqrt(t_all._get_first_reflection_d_star_sq())
+        uc = xmap.unit_cell.to_cctbx()
+        assert first == pytest.approx(
+            max(uc.d(hkl) for hkl in [(1, 0, 0), (0, 1, 0), (0, 0, 1)]),
+            rel=1e-3)
+        box.resolution.low = 4.0
+        t_cut = self._get_qfit_transformer(residue, box)
+        density_cut = t_cut.density()
+        _, fourier_filter = t_cut._get_fourier_filter(
+            t_cut._get_xray_structure_in_box(fft_grid=True)[0].unit_cell(),
+            t_cut._get_fft_n_real())
+        # the constant term and its neighbours below the first reflection
+        # are kept, the range from there to 4 A is not
+        assert fourier_filter[0, 0, 0] == 1.0
+        assert fourier_filter[1, 0, 0] > 0
+        assert (fourier_filter == 0).sum() > (
+            t_all._get_fourier_filter(
+                t_all._get_xray_structure_in_box(fft_grid=True)[0].unit_cell(),
+                t_all._get_fft_n_real())[1] == 0).sum()
+        assert not np.allclose(density_cut, density_all, atol=1e-3)
+
+    def test_density_without_resolution(self):
+        # nothing to limit the density to: plain sum of the atoms
+        structure, xmap = self._get_p1_inputs(1.8)
+        xmap.resolution.high = None
+        xmap.resolution.low = None
+        t = self._get_transformer(structure, xmap.zeros_like(xmap))
+        density = t.density()
+        assert density.min() >= 0
+        reference = self._get_qfit_like_simple(structure, xmap)
+        cc = np.corrcoef(density.ravel(), reference.ravel())[0, 1]
+        assert cc > 0.999
+
+    def _get_qfit_like_simple(self, structure, xmap):
+        t = get_transformer("qfit", structure, xmap.zeros_like(xmap),
+                            simple=True)
+        t.initialize()
+        t.reset(full=True)
+        t.density()
+        return t.xmap.array
 
 
 @pytest.mark.skip(reason="Incompatible map gridding")

@@ -1,0 +1,5 @@
+case,d_min,transformer,cc_before,cc_after,rsr_before,rsr_after
+GNNAFNS P 1 21 1,1.8,cctbx,0.6609,1.0,0.6597,0.0111
+GNNAFNS P 1 21 1,1.8,qfit,0.991,0.991,0.22,0.22
+AKA P 63 2 2,1.5,cctbx,0.2713,1.0,0.9465,0.0135
+AKA P 63 2 2,1.5,qfit,0.9929,0.9929,0.285,0.285

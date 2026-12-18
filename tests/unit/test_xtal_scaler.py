@@ -191,8 +191,11 @@ class TestMapScaler(BaseTestRunner):
                                   transformer=transformer)
         scaler_qfit = MapScaler(xmap_qfit)
         (s, k) = scaler_qfit.scale(structure, transformer=transformer)
-        assert s == pytest.approx(0.235, abs=0.01)
-        assert k == pytest.approx(0.103, abs=0.001)
+        # these were 0.235 and 0.103 while the CCTBX model density had an
+        # extra B-factor, no resolution limit and no symmetry copies; they
+        # now agree with the values from the qFit transformer above
+        assert s == pytest.approx(0.2514, abs=0.01)
+        assert k == pytest.approx(0.0426, abs=0.001)
         # test fft transformer
         xmap2 = XMap.fromfile(fmodel_mtz, label="FWT,PHIFWT", transformer=transformer)
         scaler_fft = MapScaler(xmap2)
@@ -214,8 +217,11 @@ class TestMapScaler(BaseTestRunner):
         xmap = XMap.fromfile(self.MTZ, label="2FOFCWT,PH2FOFCWT", transformer="cctbx")
         scaler = MapScaler(xmap)
         (s, k) = scaler.scale(structure, transformer="cctbx")
-        assert s == pytest.approx(0.18, abs=0.001)
-        assert k == pytest.approx(0.4908, abs=0.0001)
+        # these were 0.18 and 0.4908 before the CCTBX model density was
+        # limited to the resolution of the map and given its symmetry
+        # copies; compare test_map_scaler_qfit_3nm0
+        assert s == pytest.approx(0.1854, abs=0.001)
+        assert k == pytest.approx(0.5136, abs=0.0001)
         # density recycling
         xmap2 = copy.deepcopy(xmap)
         tx = get_transformer("cctbx", structure, xmap2)
@@ -240,8 +246,10 @@ class TestMapScaler(BaseTestRunner):
         scaler = MapScaler(xmap)
         radius = 0.5 + xmap.resolution.high / 3.0
         (s, k) = scaler.scale(structure, radius=radius, transformer="cctbx")
-        assert s == pytest.approx(0.3287, abs=0.001)
-        assert k == pytest.approx(0.418, abs=0.001)
+        # these were 0.3287 and 0.418, see test_map_scaler_3nm0; compare
+        # test_map_scaler_qfit_5c40
+        assert s == pytest.approx(0.3276, abs=0.001)
+        assert k == pytest.approx(0.481, abs=0.001)
 
     def test_map_scaler_qfit_5c40(self):
         structure = Structure.fromfile(self.PDB2)

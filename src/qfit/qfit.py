@@ -97,6 +97,9 @@ class QFitOptions:
         self.threshold = 0.20
         self.bic_threshold = True
         self.seg_bic_threshold = True
+        # Error of the map (e/A^3 per grid point) that the BIC selection adds
+        # to the residual of every solution; see _BaseQFit._get_bic.
+        self.bic_noise_level = 0.15
 
         ### From QFitRotamericResidueOptions
         # Backbone sampling
@@ -164,6 +167,8 @@ class _BaseQFit(ABC):
             self.options.scattering = "electron"
             # bulk solvent level is 0 for EM to work with electron SF
             self.options.bulk_solvent_level = 0
+            # the noise level is in e/A^3, which is not the scale of an EM map
+            self.options.bic_noise_level = 0
             # maximum of 3 conformers can be choosen per residue
             self.options.cardinality = 3
 
@@ -286,15 +291,14 @@ class _BaseQFit(ABC):
         self._subtransformer.initialize()
         self._subtransformer.reset(full=True)
         self._subtransformer.density()
-        if self.options.em == False:
-            # Set the lowest values in the map to the bulk solvent level:
-            logger.debug("Setting bulk solvent level %f",
-                         self.options.bulk_solvent_level)
-            np.maximum(
-                self._subtransformer.xmap.array,
-                self.options.bulk_solvent_level,
-                out=self._subtransformer.xmap.array,
-            )
+        # The density of the neighbours is subtracted as it is.  It used to
+        # be raised to the bulk solvent level first, which took that level
+        # (0.3 e/A^3) off the target wherever the neighbours do not reach,
+        # including on the residue being fitted, while the conformer
+        # densities the target is compared with (see _convert) start from
+        # the same level.  The target was then offset from the models by a
+        # constant, which a fit absorbs with lower occupancies and sharper
+        # atoms.
 
         # Subtract the density:
         logger.debug("Histogram of input map: %s",
@@ -359,8 +363,15 @@ class _BaseQFit(ABC):
 
         # Process conformers - the transformer's get_conformers_densities is a generator
         # that yields densities one at a time to save memory
-        for n, density in enumerate(self._transformer.get_conformers_densities(
-                                    coor_set, b_set)):
+        # Only the masked values are used, so a transformer that can compute
+        # a density near the atoms alone is asked for just that.
+        if hasattr(self._transformer, "get_conformers_local_densities"):
+            densities = self._transformer.get_conformers_local_densities(
+                coor_set, b_set, self._rmask)
+        else:
+            densities = self._transformer.get_conformers_densities(
+                coor_set, b_set)
+        for n, density in enumerate(densities):
             if save_debug_maps_prefix:
                 self.xmap.save_masked_map(
                     mask,
@@ -432,7 +443,6 @@ class _BaseQFit(ABC):
             
             # Pre-compute constants for BIC calculation
             n = len(self._target)
-            log_n = np.log(n)
             natoms = self._coor_set[0].shape[0]
             model_params_per_atom = 3 + int(self.options.sample_bfactors)
             
@@ -441,19 +451,17 @@ class _BaseQFit(ABC):
             
             for threshold in loop_range:
                 solver.solve_miqp(cardinality=None, threshold=threshold)
-                rss = solver.objective_value * self._voxel_volume
                 nconfs = np.sum(solver.weights >= MIN_OCCUPANCY)  # pylint: disable=no-member
-                
+
                 # Calculate model complexity parameter k
                 k = model_params_per_atom * natoms * nconfs * 0.8
                 if segment is not None:
                     k = nconfs  # for segment, we only care about the number of conformations
                 if self.options.ligand_bic:
                     k = nconfs * natoms
-                
-                # BIC = n * log(RSS/n) + k * log(n)
-                BIC = n * np.log(rss / n) + k * log_n
-                
+
+                rss, BIC = self._get_bic(solver.objective_value, n, k)
+
                 solution = MIQPSolutionStats(
                     threshold=threshold,
                     BIC=BIC,
@@ -477,6 +485,36 @@ class _BaseQFit(ABC):
             self._occupancies = solver.weights  # pylint: disable=no-member
             # Return solver's objective value (|ρ_obs - Σ(ω ρ_calc)|)
             return solver.objective_value
+
+    def _get_bic(self, objective_value, n, k):
+        """Residual sum of squares and BIC of one MIQP solution.
+
+        The BIC estimates the variance of the data from the residual of the
+        solution itself, so only the ratio of two residuals counts. Where the
+        models reproduce the map almost exactly (calculated data, or strong
+        well-ordered density) the residual is what the sampling grid and the
+        density model leave over, far below the error of any real map, and
+        fitting that remainder with extra conformers (two neighbours on the
+        dihedral grid for one true angle, a sharp and a broad copy of the
+        same atoms, a ring and its flip) lowers the residual by a large
+        factor and is accepted. The options' bic_noise_level is the error
+        of the map per grid point (e/A^3); its variance is added to the mean
+        squared residual, so that an improvement below that level no longer
+        pays for the parameters of another conformer.
+
+        Args:
+            objective_value (float): sum of squared residuals over the
+                target's grid points.
+            n (int): number of grid points.
+            k (float): number of parameters of the solution.
+
+        Returns:
+            tuple: (rss, BIC); rss is without the noise term.
+        """
+        rss = objective_value * self._voxel_volume
+        noise = self.options.bic_noise_level**2 * n * self._voxel_volume
+        # BIC = n * log(RSS/n) + k * log(n)
+        return rss, n * np.log((rss + noise) / n) + k * np.log(n)
 
     def sample_b(self):
         """Create copies of conformers that vary in B-factor.
