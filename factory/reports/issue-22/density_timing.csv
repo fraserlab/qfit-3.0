@@ -1,0 +1,7 @@
+residue,map_grid,whole_box_fft_grid,whole_box_ms,max_density,build,part_fft_grid,part_ms,rms_difference,max_difference
+ASN64,72x68x63,100x100x90,12.72,8.48,before,,,,
+LYS67,73x77x64,108x108x96,14.64,8.25,before,,,,
+ARG109,78x67x69,108x96x96,13.95,5.57,before,,,,
+ASN64,72x68x63,100x100x90,11.77,8.48,after,60x60x54,3.18,0.006,0.0345
+LYS67,73x77x64,108x108x96,13.86,8.25,after,64x72x54,3.68,0.0043,0.0294
+ARG109,78x67x69,108x96x96,12.95,5.57,after,72x60x60,3.86,0.0023,0.0167
