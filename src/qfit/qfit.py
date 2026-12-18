@@ -41,6 +41,8 @@ MIQPSolutionStats = namedtuple(
 DEFAULT_RMSD_CUTOFF = 0.01
 MAX_CONFORMERS = 10000
 MIN_OCCUPANCY = 0.002
+# Factors by which sample_b() scales the B-factors of the input model.
+B_SAMPLING_FACTORS = (1.0, 1.3, 1.5, 0.9, 0.5)
 
 class QFitOptions:
     def __init__(self):
@@ -194,6 +196,8 @@ class _BaseQFit(ABC):
         self._coor_set = [self.conformer.coor]
         self._occupancies = [self.conformer.q]
         self._bs = [self.conformer.b]
+        # The B-factors of the input model: sample_b() scales these.
+        self._input_b = np.array(self.conformer.b, dtype=np.float64)
         self._smax = None
         self._simple = True
         self._rmask = 1.5
@@ -518,36 +522,40 @@ class _BaseQFit(ABC):
 
     def sample_b(self):
         """Create copies of conformers that vary in B-factor.
-        
-        For all conformers selected, create copies with the B-factor vector
-        scaled by different factors. Intended to run after QP and before MIQP.
-        
-        Optimized to use numpy broadcasting for memory efficiency.
+
+        Every conformer selected so far is offered to the MIQP with the
+        B-factors of the input model scaled by each of B_SAMPLING_FACTORS.
+        Intended to run after QP and before MIQP.
+
+        The factors apply to the input B-factors, not to the B-factors a
+        conformer was selected with in an earlier call. Applied to those they
+        compound from one sampling stage to the next (0.9 x 0.9 x 0.5 ...),
+        which reaches B-factors far from the input in a few stages and, on
+        data with known B-factors, moves the result away from the truth
+        (issue 11). The B-factor a conformer was selected with is always
+        among the copies, because it is one of the factors.
+
+        Conformers with identical coordinates would get identical copies, so
+        only the first of them is copied.
         """
         # don't sample b-factors with em
         if not self.options.sample_bfactors or self.options.em:
             return
         logger.info("Sampling B-factors for %s...", self.conformer)
-        
-        multiplication_factors = np.array([1.0, 1.3, 1.5, 0.9, 0.5], dtype=np.float64)
-        n_factors = len(multiplication_factors)
+
         n_conformers = len(self._coor_set)
-        
-        # Pre-allocate lists with known size for efficiency
         new_coor = []
         new_bfactor = []
-        new_coor_extend = new_coor.extend
-        new_bfactor_append = new_bfactor.append
-        
-        # Process each conformer with all B-factor multipliers
-        for coor, b in zip(self._coor_set, self._bs):
-            b_array = np.asarray(b)
-            # Add the same coordinates n_factors times
-            new_coor_extend([coor] * n_factors)
-            # Compute scaled B-factors using broadcasting
-            for multi in multiplication_factors:
-                new_bfactor_append(b_array * multi)
-        
+        seen = set()
+        for coor in self._coor_set:
+            key = np.asarray(coor).tobytes()
+            if key in seen:
+                continue
+            seen.add(key)
+            for factor in B_SAMPLING_FACTORS:
+                new_coor.append(coor)
+                new_bfactor.append(self._input_b * factor)
+
         self._coor_set = new_coor
         self._bs = new_bfactor
         logger.debug(f"B-factor sampling: {n_conformers} -> {len(self._coor_set)} conformers")
@@ -1185,6 +1193,7 @@ class QFitRotamericResidue(_BaseQFit):
         self._occupancies = [residue.q]
         self._coor_set = [residue.coor]
         self._bs = [residue.b]
+        self._input_b = np.array(residue.b, dtype=np.float64)
 
     @property
     def directory_name(self):
