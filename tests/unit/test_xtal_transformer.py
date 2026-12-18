@@ -677,3 +677,61 @@ class TestRadialDensityEquivalence(UnitBase):
         assert not np.array_equal(
             transformer._radial_density(element, bfactor)[1], density)
 
+
+
+class TestConformerDensitiesDependOnB(TransformerUnitBase):
+    """
+    The density that get_conformers_densities() yields for a conformer must
+    reflect the B-factors passed for that conformer, not the B-factors the
+    structure had when the transformer was set up.
+    """
+    IMPLEMENTATION = "cctbx"
+    FACTORS = [1.0, 1.3, 1.5, 0.9, 0.5]  # as in _BaseQFit.sample_b()
+
+    def _get_residue_transformer(self):
+        pdb_multi, pdb_single = self._get_start_models("AFA")
+        fmodel_mtz = self._create_fmodel(pdb_multi, high_resolution=1.5)
+        structure, xmap = self._load_qfit_inputs(pdb_single, fmodel_mtz)
+        residue = list(structure.residues)[1]
+        xsub = xmap.extract(residue.coor, padding=8.0)
+        tf = self._get_transformer(residue, xsub)
+        tf.initialize()
+        return tf
+
+    def _get_densities(self, tf, coor, bs):
+        return [d.copy()
+                for d in tf.get_conformers_densities([coor] * len(bs), bs)]
+
+    @pytest.mark.fast
+    def test_get_conformers_densities_uses_b_set(self):
+        tf = self._get_residue_transformer()
+        coor = tf.structure.coor.copy()
+        b_start = tf.structure.b.copy()
+        bs = [b_start * f for f in self.FACTORS]
+        densities = self._get_densities(tf, coor, bs)
+        # A larger B-factor spreads the same electrons over more volume, so
+        # the peak height must fall monotonically as B rises.
+        peaks = [d.max() for d in densities]
+        by_b = [peaks[i] for i in np.argsort(self.FACTORS)]
+        assert all(lo > hi for lo, hi in zip(by_b, by_b[1:])), peaks
+        for i in range(len(bs)):
+            for j in range(i + 1, len(bs)):
+                assert not np.allclose(densities[i], densities[j]), (i, j)
+
+    @pytest.mark.fast
+    def test_get_conformers_densities_matches_fresh_transformer(self):
+        """The result must not depend on which B-factors came before."""
+        tf = self._get_residue_transformer()
+        coor = tf.structure.coor.copy()
+        b_start = tf.structure.b.copy()
+        b_high = b_start * 1.5
+        stale = self._get_densities(tf, coor, [b_start, b_high])[1]
+        tf.structure.b = b_high
+        tf_new = self._get_transformer(tf.structure, tf.xmap)
+        tf_new.initialize()
+        fresh = self._get_densities(tf_new, coor, [b_high])[0]
+        np.testing.assert_allclose(stale, fresh, rtol=0, atol=1e-12)
+
+
+class TestConformerDensitiesDependOnBQfit(TestConformerDensitiesDependOnB):
+    IMPLEMENTATION = "qfit"
