@@ -309,3 +309,137 @@ status line must be written exactly as shown, because the job runner parses it.
   `prob.solve()`. The benchmark runs residues serially on an otherwise idle
   machine; with `qfit_protein --nproc N` keeping every core busy, the gain
   shrinks towards zero. PR #33.
+
+## OPT-006: Solve the MIQPs of the BIC threshold scan in worker processes
+- **Status:** open
+- **Where:** src/qfit/qfit.py, `_BaseQFit._solve_miqp` (the `for threshold in
+  loop_range` loop); src/qfit/solvers.py, `CVXPYSolver.solve_miqp`
+- **Evidence:** Scout 2026-12-21. Full benchmark without the profiler, with
+  wall-clock timers around the solver calls: `residues` 362.8 s, `overhead`
+  3.5 s, `segment` 8.9 s, total 375.2 s, so the gate's 5% is 18.8 s.
+  `solve_miqp` is 197.7 s in 183 calls: 191.8 s (52.9%) of `residues` and
+  5.9 s (66%) of `segment`. cProfile of the same benchmark has 206.7 s of own
+  time in cvxpy's `scip_conif._solve`, i.e. inside SCIP's `optimize()`; cvxpy's
+  share of `solve_miqp` is about 2 s. The problems are tiny: after
+  `find_redundant_conformers` they have 1 to 42 variables (the five B-factor
+  copies made by `sample_b` come out as redundant every time, e.g. 55 models
+  -> 11 variables), yet a single solve takes up to 10.5 s. 36 of the 39
+  `_solve_miqp` calls scan the five thresholds 1.0, 0.5, 0.33, 0.25, 0.2 one
+  after the other (21.4, 35.2, 51.1, 45.2 and 44.8 s in total per threshold;
+  the last figure includes the three single-threshold solves of `segment`);
+  the five solves share `quad_obj`/`lin_obj` and nothing else. Since OPT-005
+  the MIQP is the largest item of the benchmark, ahead of the QP (139.5 s).
+- **Idea:** Keep a small process pool (5 workers, created on first use, one
+  per process) and send the five threshold problems of one `_solve_miqp` call
+  to it together; each worker builds the same cvxpy problem from
+  (`quad_obj`, `lin_obj`, threshold, cardinality) and returns `w.value` and
+  `prob.value`; the BIC bookkeeping stays in the parent, in threshold order.
+  Threads do not work here: pyscipopt 5.1.1 holds the GIL in `optimize()` (it
+  has no `optimizeNogil`; a five-solve group took 26.1 s serially and 30.2 s
+  in five threads). Fall back to the present loop when the process may not
+  have children (`multiprocessing.current_process().daemon`, which is the case
+  for the `ctx.Pool` workers of `qfit_protein --nproc N`) or when the pool
+  cannot be started.
+- **Expected gain:** A prototype replayed all 183 recorded problems: 198.4 s
+  one after the other in one process, 94.2 s with each group of five sent to a
+  `ProcessPoolExecutor(5)` (plus 1.3 s to start the pool, once), so about
+  100 s, 27% of `residues`. `overhead` and `segment` do not change (the
+  segment solves are single-threshold). As with OPT-005, the gain needs idle
+  cores and the benchmark, which runs residues serially, shows all of it;
+  `qfit_protein --nproc N` runs residues in daemonic pool workers, which
+  cannot start the pool, so production runs with N > 1 gain nothing unless
+  that pool is replaced too. Say so in the pull request.
+- **Output risk:** Each worker solves exactly the problem `solve_miqp` builds
+  today with the same SCIP defaults, and SCIP does not depend on what runs
+  beside it: in the prototype the weights and the objective value of all 183
+  pool solves were bit-identical to the benchmark's. (A second in-process
+  replay matched for 182 of 183; one objective differed in the last digit, so
+  SCIP through cvxpy is not perfectly reproducible from run to run on `main`
+  either.) Things that could break it: the arrays must reach the worker
+  unchanged (pickling float64 arrays is exact; do not send views with
+  another dtype or memory order, because cvxpy's factorization of `P` could
+  then differ); a `SolverError` in a worker must surface in the parent as it
+  does now, since `QFitSegment.find_paths` catches it; `solver.weights` and
+  `solver.objective_value` must end up as after the last threshold of the
+  serial loop. Not part of this entry: an exact enumeration of the supports
+  (at most 1/threshold conformers can be non-zero) solved the 168 recorded
+  problems with up to 22 variables in 1.1 s instead of about 170 s, but its
+  weights differ from SCIP's by up to 0.008 (SCIP's solutions are only that
+  accurate; the enumeration's objective was lower every time), so it would
+  change occupancies and is a question for the owner, not an optimization.
+- **Result:**
+
+## OPT-007: Solve the QPs of both halves of an oversized conformer set at once
+- **Status:** open
+- **Where:** src/qfit/qfit.py, `QFitRotamericResidue._sample_sidechain` (the
+  `len(self._coor_set) > MAX_CONFORMERS` branch); src/qfit/solvers.py,
+  `CVXPYSolver.solve_qp`
+- **Evidence:** Scout 2026-12-21, same timed benchmark run as OPT-006
+  (`residues` 362.8 s). `solve_qp` is 139.5 s in 42 calls, and six of them are
+  132.9 s (36.6% of the stage): 32.8, 22.0, 21.3, 20.2, 19.0 and 17.6 s, the
+  two halves of the 17,100 conformers that PHE69, TRP97 and TYR167 each
+  generate once. `_sample_sidechain` cuts such a set in two sections of 8,550
+  and runs `_convert`, `_solve_qp`, `_update_conformers` on section 1, then on
+  section 2; the results are concatenated afterwards and neither section uses
+  anything from the other. Inside each call `solve_qp` already runs its two
+  interleaved splits (2,583-2,584 variables each) in two threads (OPT-005),
+  so two OSQP solves run at a time, twice in a row.
+- **Idea:** In the oversized branch, convert both sections first (keeping
+  each section's target and models), build and canonicalize the four cvxpy
+  problems in the main thread as `solve_qp` does now, run the four
+  `chain.solve_via_data` calls in one thread pool, then unpack the results
+  and do `_update_conformers` for section 1 and section 2 in the present
+  order. The single-section path and the split rule stay as they are.
+- **Expected gain:** A prototype on TYR167 replayed the residue's two big QP
+  calls from their recorded `quad_obj`/`lin_obj`: 34.95 s one section after
+  the other (the benchmark's own calls took 17.95 + 18.88 s), 25.24 s with
+  all four splits in one pool, 9.7 s or 28% less. The same ratio on the six
+  calls is about 37 s, 10% of `residues`; nothing on `overhead` or `segment`.
+  It needs four idle cores instead of two, and the same remark as OPT-005
+  applies to `qfit_protein --nproc N` on a busy machine. Peak memory rises,
+  because the models (8,550 x about 1,700 float64, 116 MB), the Gram matrix
+  (8,550 x 8,550, 585 MB) and `quad_obj` (213 MB) of both sections are alive
+  together, about 0.9 GB more for such a residue; give that number in the
+  pull request.
+- **Output risk:** The four problems, their data and the solver settings are
+  the ones built today and every OSQP instance is separate; in the prototype
+  the weights of all four splits were bit-identical between the two orders
+  and to the weights the benchmark computed. What could break it: `_convert`
+  for section 2 now runs before section 1 is solved, so it must not read
+  anything `_solve_qp`/`_update_conformers` of section 1 writes
+  (`self._occupancies`, `self._coor_set`, `self._bs`), and each section's
+  `_update_conformers` must see its own coordinates, B-factors and
+  occupancies; `_save_intermediate` files (debug output) should keep their
+  names and content. cvxpy's canonicalization stays in the main thread, as in
+  OPT-005.
+- **Result:**
+
+## OPT-008: Do not start a manager process for the log queue when it is not needed
+- **Status:** open
+- **Where:** src/qfit/command_line/qfit_protein.py,
+  `QFitProtein._run_qfit_residue_parallel` (`mgr = mp.Manager()`)
+- **Evidence:** Scout 2026-12-21. `--stages overhead` without the profiler,
+  with a timer around the call: `mp.Manager()` takes 2.15 s and 2.13 s of an
+  `overhead` stage of 3.39 s and 3.33 s (63%). On macOS the manager is a
+  spawned process that imports the main module again (qfit, cctbx, cvxpy)
+  before it answers; under cProfile, where the main module is the profiler,
+  the same stage took 1.35 s. The manager only provides the queue that
+  carries log records from pool workers to the `QueueListener` thread; the
+  benchmark's stage has every residue checkpointed, so nothing is sampled
+  and no worker exists.
+- **Idea:** Use a plain `queue.Queue()` for the listener when no pool is
+  going to be started (`nproc == 1`, or no residues left to sample) and
+  create the manager only on the `nproc > 1` path that hands the queue to
+  pool workers.
+- **Expected gain:** About 2.1 s, 60% of `overhead`, on macOS (less where the
+  default start method is fork). That is 0.6% of the benchmark total, far
+  below the gate's 5%, so on its own this will be rejected: try it together
+  with OPT-006 or OPT-007, whichever is taken first; it touches code neither
+  of them touches. Applies to every `qfit_protein` run with `--nproc 1` and
+  to restarts where all residues are already done.
+- **Output risk:** Only the transport of log records changes; the model does
+  not depend on it. `QueueListener` needs `get`/`put_nowait` semantics, which
+  `queue.Queue` has; `poolworker_setup_logging(logqueue)` is also called in
+  the main process on the `nproc == 1` path and must keep working with the
+  plain queue (check that log lines are neither lost nor duplicated).
+- **Result:**
