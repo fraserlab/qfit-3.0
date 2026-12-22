@@ -311,7 +311,7 @@ status line must be written exactly as shown, because the job runner parses it.
   shrinks towards zero. PR #33.
 
 ## OPT-006: Solve the MIQPs of the BIC threshold scan in worker processes
-- **Status:** open
+- **Status:** merged
 - **Where:** src/qfit/qfit.py, `_BaseQFit._solve_miqp` (the `for threshold in
   loop_range` loop); src/qfit/solvers.py, `CVXPYSolver.solve_miqp`
 - **Evidence:** Scout 2026-12-21. Full benchmark without the profiler, with
@@ -367,7 +367,21 @@ status line must be written exactly as shown, because the job runner parses it.
   weights differ from SCIP's by up to 0.008 (SCIP's solutions are only that
   accurate; the enumeration's objective was lower every time), so it would
   change occupancies and is a question for the owner, not an optimization.
-- **Result:**
+- **Result:** Gate 2026-12-22, median of 3 runs, main -> branch:
+  `residues` 373.96 s -> 167.09 s, `overhead` 3.25 s -> 3.23 s, `segment`
+  9.84 s -> 9.41 s, total 386.98 s -> 179.15 s (53.7% faster, 2.16x). Output
+  model identical; tests 294 passed, 0 failed (main: 287 passed). Implemented
+  as described: `CVXPYSolver.solve_miqp_thresholds` sends the thresholds of
+  one scan to a `ProcessPoolExecutor(5)` with the `spawn` start method (the
+  parent has the threads of `solve_qp`), a scan of one threshold and
+  `solve_miqp` itself stay in the calling process, and a daemonic process, a
+  pool that cannot start or a pool that breaks fall back to the serial loop.
+  The gain (207 s on `residues`) is about twice the prototype's estimate of
+  100 s; why the solves are that much faster in the workers than the replay
+  predicted was not investigated. The benchmark runs residues serially on an
+  otherwise idle machine; `qfit_protein --nproc N` with N > 1 runs residues
+  in daemonic pool workers, which keep the serial loop and gain nothing.
+  PR #38.
 
 ## OPT-007: Solve the QPs of both halves of an oversized conformer set at once
 - **Status:** open

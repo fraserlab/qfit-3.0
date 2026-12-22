@@ -449,9 +449,11 @@ class _BaseQFit(ABC):
             prev_bic = float('inf')
             bic_increasing_count = 0
             
-            for threshold in loop_range:
-                solver.solve_miqp(cardinality=None, threshold=threshold)
-                nconfs = np.sum(solver.weights >= MIN_OCCUPANCY)  # pylint: disable=no-member
+            # All thresholds are solved together (in worker processes where
+            # that is possible); the bookkeeping below is in threshold order.
+            solutions = solver.solve_miqp_thresholds(loop_range)
+            for threshold, (weights, objective_value) in zip(loop_range, solutions):
+                nconfs = np.sum(weights >= MIN_OCCUPANCY)  # pylint: disable=no-member
 
                 # Calculate model complexity parameter k
                 k = model_params_per_atom * natoms * nconfs * 0.8
@@ -460,14 +462,14 @@ class _BaseQFit(ABC):
                 if self.options.ligand_bic:
                     k = nconfs * natoms
 
-                rss, BIC = self._get_bic(solver.objective_value, n, k)
+                rss, BIC = self._get_bic(objective_value, n, k)
 
                 solution = MIQPSolutionStats(
                     threshold=threshold,
                     BIC=BIC,
                     rss=rss,
-                    objective_value=solver.objective_value.copy(),
-                    weights=solver.weights.copy(),
+                    objective_value=objective_value,
+                    weights=weights,
                 )
                 miqp_solutions.append(solution)
 
