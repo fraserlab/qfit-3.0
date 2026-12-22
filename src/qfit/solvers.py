@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import inspect
 import logging
+import multiprocessing
+import os
 import sys
 from abc import ABC, abstractmethod
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Optional, cast  # pylint: disable=unused-import
 
@@ -142,10 +145,87 @@ class MIQPSolver(GenericSolver):
         exact: bool = False,
     ) -> None: ...
 
+    def solve_miqp_thresholds(self, thresholds):
+        """Solve the MIQP once per threshold, in the order given.
+
+        Returns:
+            list: one (weights, objective_value) tuple per threshold. The
+            solver is left as after solve_miqp() with the last threshold.
+        """
+        solutions = []
+        for threshold in thresholds:
+            self.solve_miqp(cardinality=None, threshold=threshold)
+            solutions.append((self.weights.copy(), self.objective_value.copy()))
+        return solutions
+
 
 ###############################
 # Define solver implementations
 ###############################
+
+# Worker processes for the threshold scan of the MIQP (SCIP holds the GIL
+# while it optimizes, so threads do not help). One pool per process, started
+# on first use.
+MIQP_POOL_WORKERS = 5
+_miqp_pool = None
+_miqp_pool_pid = None
+_miqp_pool_unavailable = False
+
+
+def _solve_miqp_problem(P, q, threshold, cardinality):
+    """Build and solve one MIQP with SCIP; returns (w.value, prob.value)."""
+    m = len(P)
+    w = cp.Variable(m)
+    z = cp.Variable(m, boolean=True)
+    objective = cp.Minimize(0.5 * cp.quad_form(w, cp.psd_wrap(P)) + q.T @ w)
+    constraints = [np.ones(m).T @ w <= 1]
+    if threshold:
+        constraints += [w - z <= 0, w >= threshold * z]
+        # The first constraint requires w_i to be zero if z_i is
+        # The second requires that each non-zero w_i is greater than the threshold
+    if cardinality:
+        constraints += [w - z <= 0, np.ones(m).T @ z <= cardinality]
+    prob = cp.Problem(objective, constraints)
+    prob.solve(solver="SCIP")
+    return w.value, prob.value
+
+
+def _get_miqp_pool():
+    """The process pool of this process, or None if it cannot have one."""
+    global _miqp_pool, _miqp_pool_pid, _miqp_pool_unavailable
+    if _miqp_pool_pid == os.getpid():
+        if _miqp_pool is not None or _miqp_pool_unavailable:
+            return _miqp_pool
+    _miqp_pool = None
+    _miqp_pool_pid = os.getpid()
+    _miqp_pool_unavailable = True
+    # Daemonic processes (the pool workers of qfit_protein --nproc N) are not
+    # allowed to have children.
+    if multiprocessing.current_process().daemon or (os.cpu_count() or 1) < 2:
+        return None
+    try:
+        # "spawn": the parent has threads (solve_qp), which fork does not copy.
+        pool = ProcessPoolExecutor(
+            max_workers=MIQP_POOL_WORKERS,
+            mp_context=multiprocessing.get_context("spawn"),
+        )
+        # Start the workers now, so that a pool that cannot start is noticed here.
+        list(pool.map(abs, range(MIQP_POOL_WORKERS)))
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("No worker processes for the MIQP (%s); solving serially", exc)
+        return None
+    _miqp_pool = pool
+    _miqp_pool_unavailable = False
+    return _miqp_pool
+
+
+def _discard_miqp_pool():
+    """Give up on the pool of this process; later scans run serially."""
+    global _miqp_pool, _miqp_pool_unavailable
+    pool, _miqp_pool = _miqp_pool, None
+    _miqp_pool_unavailable = True
+    if pool is not None:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 class CVXPYSolver(QPSolver, MIQPSolver):
@@ -243,28 +323,56 @@ class CVXPYSolver(QPSolver, MIQPSolver):
         if self.quad_obj is None or self.lin_obj is None:
             self.compute_quadratic_coeffs()
 
-        m = len(self.valid_indices)
-        P = self.quad_obj
-        q = self.lin_obj
+        self._set_miqp_solution(
+            *_solve_miqp_problem(self.quad_obj, self.lin_obj, threshold, cardinality)
+        )
 
-        w = cp.Variable(m)
-        z = cp.Variable(m, boolean=True)
-        objective = cp.Minimize(0.5 * cp.quad_form(w, cp.psd_wrap(P)) + q.T @ w)
-        constraints = [np.ones(m).T @ w <= 1]
-        if threshold:
-            constraints += [w - z <= 0, w >= threshold * z]
-            # The first constraint requires w_i to be zero if z_i is
-            # The second requires that each non-zero w_i is greater than the threshold
-        if cardinality:
-            constraints += [w - z <= 0, np.ones(m).T @ z <= cardinality]
-        prob = cp.Problem(objective, constraints)
-        prob.solve(solver="SCIP")
-        self.objective_value = prob.value
+    def _set_miqp_solution(self, weights, value):
+        self.objective_value = value
         # I'm not sure why objective_values is calculated this way, but doing
         # so to be compatible with the former CPLEXSolver class
-        self._objective_value = 2 * prob.value + self.target.T @ self.target
-        self._weights = w.value
+        self._objective_value = 2 * value + self.target.T @ self.target
+        self._weights = weights
         self.construct_weights()
+
+    def solve_miqp_thresholds(self, thresholds):
+        """Solve the MIQP once per threshold, the problems side by side.
+
+        The problems share quad_obj and lin_obj and nothing else, so they are
+        sent to worker processes together; each worker builds and solves the
+        problem solve_miqp() would. The results are taken in threshold order,
+        and an error of a solve is raised here when its turn comes. Without
+        worker processes this is the loop over solve_miqp().
+
+        Returns:
+            list: one (weights, objective_value) tuple per threshold. The
+            solver is left as after solve_miqp() with the last threshold.
+        """
+        thresholds = list(thresholds)
+        if self.quad_obj is None or self.lin_obj is None:
+            self.compute_quadratic_coeffs()
+
+        pool = _get_miqp_pool() if len(thresholds) > 1 else None
+        if pool is None:
+            return super().solve_miqp_thresholds(thresholds)
+        try:
+            futures = [
+                pool.submit(
+                    _solve_miqp_problem, self.quad_obj, self.lin_obj, threshold, None
+                )
+                for threshold in thresholds
+            ]
+            results = [future.result() for future in futures]
+        except (BrokenProcessPool, OSError) as exc:
+            logger.warning("MIQP worker processes lost (%s); solving serially", exc)
+            _discard_miqp_pool()
+            return super().solve_miqp_thresholds(thresholds)
+
+        solutions = []
+        for weights, value in results:
+            self._set_miqp_solution(weights, value)
+            solutions.append((self.weights.copy(), self.objective_value.copy()))
+        return solutions
 
     def rscc_solve_miqp(self, threshold=0, cardinality=0):
         if self.quad_obj is None or self.lin_obj is None:
