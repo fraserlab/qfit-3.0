@@ -381,6 +381,7 @@ status line must be written exactly as shown, because the job runner parses it.
   predicted was not investigated. The benchmark runs residues serially on an
   otherwise idle machine; `qfit_protein --nproc N` with N > 1 runs residues
   in daemonic pool workers, which keep the serial loop and gain nothing.
+  PR #38.
 
 ## OPT-007: Solve the QPs of both halves of an oversized conformer set at once
 - **Status:** open
