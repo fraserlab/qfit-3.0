@@ -419,7 +419,8 @@ class CVXPYSolver(QPSolver, MIQPSolver):
 
 
 
-    def solve_qp(self, split_threshold=3000):
+    def _build_qp_problems(self, split_threshold):
+        """The cvxpy problems of solve_qp(), one (problem, variable) per split."""
         if self.quad_obj is None or self.lin_obj is None:
             self.compute_quadratic_coeffs()
 
@@ -437,27 +438,11 @@ class CVXPYSolver(QPSolver, MIQPSolver):
             constraints = [w >= np.zeros(m), np.ones(m).T @ w <= 1]
             prob = cp.Problem(objective, constraints)
             problems.append((prob, w))
+        return problems
 
-        if splits == 1:
-            problems[0][0].solve()
-        else:
-            # The splits are independent problems, so the solver can work on
-            # all of them at once. These are the three steps prob.solve() takes
-            # with its defaults; only the middle one (the solver itself, which
-            # releases the GIL) runs in the threads, cvxpy's canonicalization
-            # and the unpacking of the results stay in this thread.
-            compiled = [prob.get_problem_data(None) for prob, _ in problems]
-            with ThreadPoolExecutor(max_workers=splits) as pool:
-                futures = [
-                    pool.submit(chain.solve_via_data, prob, data, True, False, {})
-                    for (prob, _), (data, chain, _) in zip(problems, compiled)
-                ]
-            for (prob, _), (_, chain, inverse_data), future in zip(
-                problems, compiled, futures
-            ):
-                # result() re-raises what the solver raised in its thread
-                prob.unpack_results(future.result(), chain, inverse_data)
-
+    def _set_qp_solution(self, problems):
+        """Take weights and objective value from the solved problems of the splits."""
+        splits = len(problems)
         for split, (prob, w) in enumerate(problems):
             # I'm not sure why objective_values is calculated this way, but doing
             # so to be compatible with the former CPLEXSolver class
@@ -465,6 +450,49 @@ class CVXPYSolver(QPSolver, MIQPSolver):
             self._objective_value /= splits
             self._weights[split::splits] = w.value / splits
         self.construct_weights()
+
+    def solve_qp(self, split_threshold=3000):
+        CVXPYSolver.solve_qp_together([self], split_threshold=split_threshold)
+
+    @staticmethod
+    def solve_qp_together(solvers, split_threshold=3000):
+        """solve_qp() for each of the solvers, their splits side by side.
+
+        Each solver is left as its own solve_qp() leaves it. The problems of
+        different solvers share nothing, like the splits of one solver, so
+        the solver can work on all of them at once.
+        """
+        problems = [solver._build_qp_problems(split_threshold) for solver in solvers]
+        for solver_problems in problems:
+            if len(solver_problems) == 1:
+                # A single split is solved the way solve_qp() always did.
+                solver_problems[0][0].solve()
+        pending = [
+            prob
+            for solver_problems in problems
+            if len(solver_problems) > 1
+            for prob, _ in solver_problems
+        ]
+        if pending:
+            # The splits are independent problems, so the solver can work on
+            # all of them at once. These are the three steps prob.solve() takes
+            # with its defaults; only the middle one (the solver itself, which
+            # releases the GIL) runs in the threads, cvxpy's canonicalization
+            # and the unpacking of the results stay in this thread.
+            compiled = [prob.get_problem_data(None) for prob in pending]
+            with ThreadPoolExecutor(max_workers=len(pending)) as pool:
+                futures = [
+                    pool.submit(chain.solve_via_data, prob, data, True, False, {})
+                    for prob, (data, chain, _) in zip(pending, compiled)
+                ]
+            for prob, (_, chain, inverse_data), future in zip(
+                pending, compiled, futures
+            ):
+                # result() re-raises what the solver raised in its thread
+                prob.unpack_results(future.result(), chain, inverse_data)
+
+        for solver, solver_problems in zip(solvers, problems):
+            solver._set_qp_solution(solver_problems)
 
 
 ###############################

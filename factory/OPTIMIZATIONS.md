@@ -384,7 +384,7 @@ status line must be written exactly as shown, because the job runner parses it.
   PR #38.
 
 ## OPT-007: Solve the QPs of both halves of an oversized conformer set at once
-- **Status:** open
+- **Status:** merged
 - **Where:** src/qfit/qfit.py, `QFitRotamericResidue._sample_sidechain` (the
   `len(self._coor_set) > MAX_CONFORMERS` branch); src/qfit/solvers.py,
   `CVXPYSolver.solve_qp`
@@ -426,7 +426,16 @@ status line must be written exactly as shown, because the job runner parses it.
   occupancies; `_save_intermediate` files (debug output) should keep their
   names and content. cvxpy's canonicalization stays in the main thread, as in
   OPT-005.
-- **Result:**
+- **Result:** Gate 2026-12-23, median of 3 runs, main -> branch:
+  `residues` 177.38 s -> 143.54 s, `overhead` 3.45 s -> 3.81 s, `segment`
+  8.75 s -> 8.65 s, total 189.74 s -> 155.59 s (18.0% faster, 1.22x). Output
+  model identical; tests 305 passed, 0 failed (main: 294 passed). Implemented
+  as described: `_BaseQFit._qp_score_sections` converts both sections, then
+  `CVXPYSolver.solve_qp_together` builds and canonicalizes the problems of
+  all solvers in the calling thread and runs every split in one thread pool
+  (`solve_qp` is that call with one solver); each section is then filtered
+  and saved in the previous order. Peak memory for such a residue rises by
+  about 0.9 GB (estimate of the entry, not measured by the gate). PR #39.
 
 ## OPT-008: Do not start a manager process for the log queue when it is not needed
 - **Status:** open

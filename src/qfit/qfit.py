@@ -401,6 +401,51 @@ class _BaseQFit(ABC):
         # Return solver's objective value (|ρ_obs - Σ(ω ρ_calc)|)
         return solver.objective_value
 
+    def _qp_score_sections(self, sections, save_prefix):
+        """Convert, QP score and filter each section of a conformer set.
+
+        Gives what _convert(), _solve_qp(), _update_conformers() and
+        _save_intermediate() give when run on one section after the other,
+        but all sections are converted first and their QPs are solved
+        together.
+
+        Args:
+            sections (list): one (coor_set, bs) tuple per section.
+            save_prefix (str): prefix of the intermediate files; the number
+                of the section (from 1) is appended.
+
+        Returns:
+            list: one (coor_set, bs) tuple of lists per section, with the
+            conformers the QP kept.
+        """
+        qp_solver_class = get_qp_solver_class(self.options.qp_solver)
+        solvers = []
+        converted = []
+        for coor_set, bs in sections:
+            self._coor_set = coor_set
+            self._bs = bs
+            self._convert()
+            logger.info("Solving QP for %d target values with %d models",
+                        len(self._target), len(self._models))
+            solvers.append(qp_solver_class(self._target, self._models))
+            converted.append((self._coor_set, self._bs))
+
+        if hasattr(qp_solver_class, "solve_qp_together"):
+            qp_solver_class.solve_qp_together(solvers)
+        else:
+            for solver in solvers:
+                solver.solve_qp()
+
+        results = []
+        for n, ((coor_set, bs), solver) in enumerate(zip(converted, solvers), 1):
+            self._coor_set = coor_set
+            self._bs = bs
+            self._occupancies = solver.weights  # pylint: disable=no-member
+            self._update_conformers()
+            self._save_intermediate(f"{save_prefix}{n}")
+            results.append((list(self._coor_set), list(self._bs)))
+        return results
+
     def _solve_miqp(
         self,
         cardinality,
@@ -1610,33 +1655,19 @@ class QFitRotamericResidue(_BaseQFit):
                     section_2_coor = temp_coor_set[half_index:]
                     section_2_bs = temp_bs[half_index:]
 
-                    # Process the first section
-                    self._coor_set = section_1_coor
-                    self._bs = section_1_bs
-
-                    # QP score the first section
-                    self._convert()
-                    self._solve_qp()
-                    self._update_conformers()
-                    self._save_intermediate(f"sample_sidechain_iter{iteration}_qp_part1")
-
-                    # Save results from the first section
-                    qp_temp_coor = list(self._coor_set)
-                    qp_temp_bs = list(self._bs)
-
-                    # Process the second section
-                    self._coor_set = section_2_coor
-                    self._bs = section_2_bs
-
-                    # QP score the second section
-                    self._convert()
-                    self._solve_qp()
-                    self._update_conformers()
-                    self._save_intermediate(f"sample_sidechain_iter{iteration}_qp_part2")
+                    # QP score both sections; neither uses anything of
+                    # the other, so their QPs are solved side by side
+                    sections = self._qp_score_sections(
+                        [
+                            (section_1_coor, section_1_bs),
+                            (section_2_coor, section_2_bs),
+                        ],
+                        f"sample_sidechain_iter{iteration}_qp_part",
+                    )
 
                     # Combine results from both sections (as lists)
-                    self._coor_set = qp_temp_coor + list(self._coor_set)
-                    self._bs = qp_temp_bs + list(self._bs)
+                    self._coor_set = [c for coor, _ in sections for c in coor]
+                    self._bs = [b for _, bs in sections for b in bs]
 
                 # MIQP score conformer occupancy
                 self.sample_b()
