@@ -435,7 +435,7 @@ status line must be written exactly as shown, because the job runner parses it.
   all solvers in the calling thread and runs every split in one thread pool
   (`solve_qp` is that call with one solver); each section is then filtered
   and saved in the previous order. Peak memory for such a residue rises by
-  about 0.9 GB (estimate of the entry, not measured by the gate). PR PRNUM.
+  about 0.9 GB (estimate of the entry, not measured by the gate). PR #39.
 
 ## OPT-008: Do not start a manager process for the log queue when it is not needed
 - **Status:** open
