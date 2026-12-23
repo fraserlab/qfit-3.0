@@ -1,0 +1,90 @@
+[
+ {
+  "transformer": "qfit",
+  "residue": "GLU113",
+  "n_grid_points": 889,
+  "n_models_in": 5,
+  "n_valid_after_redundancy_filter": 1,
+  "models": [
+   {
+    "b_multiplier": 1.0,
+    "mean_b": 27.68333333333333,
+    "density_peak": 2.591413087573651,
+    "l2_distance_to_x1.0": 0.0,
+    "max_abs_diff_to_x1.0": 0.0
+   },
+   {
+    "b_multiplier": 1.3,
+    "mean_b": 35.98833333333333,
+    "density_peak": 2.591413087573651,
+    "l2_distance_to_x1.0": 0.0,
+    "max_abs_diff_to_x1.0": 0.0
+   },
+   {
+    "b_multiplier": 1.5,
+    "mean_b": 41.525000000000006,
+    "density_peak": 2.591413087573651,
+    "l2_distance_to_x1.0": 0.0,
+    "max_abs_diff_to_x1.0": 0.0
+   },
+   {
+    "b_multiplier": 0.9,
+    "mean_b": 24.915000000000003,
+    "density_peak": 2.591413087573651,
+    "l2_distance_to_x1.0": 0.0,
+    "max_abs_diff_to_x1.0": 0.0
+   },
+   {
+    "b_multiplier": 0.5,
+    "mean_b": 13.841666666666665,
+    "density_peak": 2.591413087573651,
+    "l2_distance_to_x1.0": 0.0,
+    "max_abs_diff_to_x1.0": 0.0
+   }
+  ]
+ },
+ {
+  "transformer": "cctbx",
+  "residue": "GLU113",
+  "n_grid_points": 1091,
+  "n_models_in": 5,
+  "n_valid_after_redundancy_filter": 5,
+  "models": [
+   {
+    "b_multiplier": 1.0,
+    "mean_b": 27.68333333333333,
+    "density_peak": 2.6320319789233197,
+    "l2_distance_to_x1.0": 0.0,
+    "max_abs_diff_to_x1.0": 0.0
+   },
+   {
+    "b_multiplier": 1.3,
+    "mean_b": 35.98833333333333,
+    "density_peak": 2.1128794072873087,
+    "l2_distance_to_x1.0": 5.552206854017709,
+    "max_abs_diff_to_x1.0": 0.5395413562386508
+   },
+   {
+    "b_multiplier": 1.5,
+    "mean_b": 41.525000000000006,
+    "density_peak": 1.855163570105694,
+    "l2_distance_to_x1.0": 8.373246771304213,
+    "max_abs_diff_to_x1.0": 0.7983854259553063
+   },
+   {
+    "b_multiplier": 0.9,
+    "mean_b": 24.915000000000003,
+    "density_peak": 2.8526294359245026,
+    "l2_distance_to_x1.0": 2.3502193958131357,
+    "max_abs_diff_to_x1.0": 0.23834514556236064
+   },
+   {
+    "b_multiplier": 0.5,
+    "mean_b": 13.841666666666665,
+    "density_peak": 4.25379367583485,
+    "l2_distance_to_x1.0": 16.152438339488288,
+    "max_abs_diff_to_x1.0": 1.6866195400694126
+   }
+  ]
+ }
+]
