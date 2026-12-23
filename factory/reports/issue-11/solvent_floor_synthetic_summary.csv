@@ -1,0 +1,13 @@
+transformer,input_b_factor,build,cases,cases_with_two_conformers,cases_with_true_rotamers,mean_abs_b_error,mean_b_error,median_map_cc
+qfit,0.77,main,17,17,17,2.22,-2.22,0.9956
+qfit,0.77,fix,17,17,17,2.3,-2.21,0.9959
+qfit,0.77,mainbulk0,17,16,15,2.22,-2.22,0.9962
+qfit,0.77,fixbulk0,17,16,15,1.55,-0.91,0.9967
+qfit,1.0,main,17,17,17,0.04,0.04,0.9968
+qfit,1.0,fix,17,17,17,1.56,-1.38,0.9963
+qfit,1.0,mainbulk0,17,17,15,0.04,0.04,0.9989
+qfit,1.0,fixbulk0,17,17,15,0.54,-0.19,0.9984
+qfit,1.3,main,17,17,15,2.98,2.98,0.9959
+qfit,1.3,fix,17,17,15,2.6,-0.52,0.9961
+qfit,1.3,mainbulk0,17,17,17,2.98,2.98,0.9956
+qfit,1.3,fixbulk0,17,17,16,2.27,0.75,0.9974

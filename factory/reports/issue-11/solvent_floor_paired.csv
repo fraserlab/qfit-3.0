@@ -1,0 +1,10 @@
+class,residues,b_ratio_mean_floor_0.3,b_ratio_mean_floor_0,difference_mean,difference_ci95_low,difference_ci95_high,floor_0.3_lower_B,same_B,floor_0.3_higher_B,wilcoxon_p,conformers_floor_0.3,conformers_floor_0,conformers_main,same_conformer_count,more_conformers_with_floor_0.3,fewer_conformers_with_floor_0.3,same_conformer_count_as_main_floor_0.3,occupancy_sum_mean_floor_0.3,occupancy_sum_mean_floor_0,largest_occupancy_sum_change
+1G8A,34,1.024,1.062,-0.038,-0.078,0.002,17,11,6,0.032,60,56,58,26,6,2,30,0.999,1.0,0.03
+other data,32,1.029,1.032,-0.004,-0.025,0.019,6,23,3,0.82,40,43,40,27,1,4,29,0.944,0.955,0.13
+all,66,1.026,1.048,-0.021,-0.045,0.001,23,34,9,0.044,100,99,98,53,7,6,59,0.973,0.978,0.13
+buried,33,1.025,1.05,-0.025,-0.054,0.003,11,19,3,0.084,52,48,52,25,6,2,29,0.982,0.983,0.05
+exposed,33,1.028,1.045,-0.018,-0.056,0.019,12,15,6,0.306,48,51,46,28,1,4,30,0.963,0.974,0.13
+4MS6,8,1.075,1.087,-0.012,-0.037,0.0,1,7,0,,8,8,8,8,0,0,8,0.979,0.988,0.07
+3NM0,8,0.977,0.951,0.026,0.0,0.061,0,6,2,,9,9,9,6,1,1,8,0.992,0.986,0.05
+5ORL,8,1.125,1.098,0.027,0.0,0.082,0,7,1,,8,9,9,7,0,1,7,0.972,0.972,0.02
+4E3Y,8,0.938,0.993,-0.055,-0.097,-0.021,5,3,0,,15,17,14,6,0,2,6,0.834,0.875,0.13
