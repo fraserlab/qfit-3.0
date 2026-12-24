@@ -1,0 +1,254 @@
+[
+ {
+  "build": "789e984 (before the B-factor sampling fix)",
+  "input": "single conformer",
+  "transformer": "qfit",
+  "fails_in": "_solve_miqp",
+  "max_coordinate_shift_A": 0.085,
+  "b_ratio_min": 0.5,
+  "b_ratio_max": 0.5,
+  "occupancy_input": [
+   0.8
+  ],
+  "occupancy_written": [
+   1.0
+  ],
+  "altloc_input": [
+   ""
+  ],
+  "altloc_written": [
+   ""
+  ]
+ },
+ {
+  "build": "789e984 (before the B-factor sampling fix)",
+  "input": "single conformer",
+  "transformer": "cctbx",
+  "fails_in": "_solve_miqp",
+  "max_coordinate_shift_A": 0.589,
+  "b_ratio_min": 1.0,
+  "b_ratio_max": 1.0,
+  "occupancy_input": [
+   0.8
+  ],
+  "occupancy_written": [
+   1.0
+  ],
+  "altloc_input": [
+   ""
+  ],
+  "altloc_written": [
+   ""
+  ]
+ },
+ {
+  "build": "789e984 (before the B-factor sampling fix)",
+  "input": "altlocs A and B",
+  "transformer": "qfit",
+  "fails_in": "_solve_miqp",
+  "max_coordinate_shift_A": 0.085,
+  "b_ratio_min": 0.5,
+  "b_ratio_max": 0.5,
+  "occupancy_input": [
+   0.6
+  ],
+  "occupancy_written": [
+   1.0
+  ],
+  "altloc_input": [
+   "A"
+  ],
+  "altloc_written": [
+   ""
+  ]
+ },
+ {
+  "build": "789e984 (before the B-factor sampling fix)",
+  "input": "single conformer",
+  "transformer": "qfit",
+  "fails_in": "_update_transformer",
+  "max_coordinate_shift_A": 0.0,
+  "b_ratio_min": 1.0,
+  "b_ratio_max": 1.0,
+  "occupancy_input": [
+   0.8
+  ],
+  "occupancy_written": [
+   1.0
+  ],
+  "altloc_input": [
+   ""
+  ],
+  "altloc_written": [
+   ""
+  ]
+ },
+ {
+  "build": "7f58ec2 (main)",
+  "input": "single conformer",
+  "transformer": "qfit",
+  "fails_in": "_solve_miqp",
+  "max_coordinate_shift_A": 0.085,
+  "b_ratio_min": 0.5,
+  "b_ratio_max": 0.5,
+  "occupancy_input": [
+   0.8
+  ],
+  "occupancy_written": [
+   1.0
+  ],
+  "altloc_input": [
+   ""
+  ],
+  "altloc_written": [
+   ""
+  ]
+ },
+ {
+  "build": "7f58ec2 (main)",
+  "input": "single conformer",
+  "transformer": "cctbx",
+  "fails_in": "_solve_miqp",
+  "max_coordinate_shift_A": 0.589,
+  "b_ratio_min": 1.0,
+  "b_ratio_max": 1.0,
+  "occupancy_input": [
+   0.8
+  ],
+  "occupancy_written": [
+   1.0
+  ],
+  "altloc_input": [
+   ""
+  ],
+  "altloc_written": [
+   ""
+  ]
+ },
+ {
+  "build": "7f58ec2 (main)",
+  "input": "altlocs A and B",
+  "transformer": "qfit",
+  "fails_in": "_solve_miqp",
+  "max_coordinate_shift_A": 0.085,
+  "b_ratio_min": 0.5,
+  "b_ratio_max": 0.5,
+  "occupancy_input": [
+   0.6
+  ],
+  "occupancy_written": [
+   1.0
+  ],
+  "altloc_input": [
+   "A"
+  ],
+  "altloc_written": [
+   ""
+  ]
+ },
+ {
+  "build": "7f58ec2 (main)",
+  "input": "single conformer",
+  "transformer": "qfit",
+  "fails_in": "_update_transformer",
+  "max_coordinate_shift_A": 0.0,
+  "b_ratio_min": 1.0,
+  "b_ratio_max": 1.0,
+  "occupancy_input": [
+   0.8
+  ],
+  "occupancy_written": [
+   1.0
+  ],
+  "altloc_input": [
+   ""
+  ],
+  "altloc_written": [
+   ""
+  ]
+ },
+ {
+  "build": "this branch",
+  "input": "single conformer",
+  "transformer": "qfit",
+  "fails_in": "_solve_miqp",
+  "max_coordinate_shift_A": 0.0,
+  "b_ratio_min": 1.0,
+  "b_ratio_max": 1.0,
+  "occupancy_input": [
+   0.8
+  ],
+  "occupancy_written": [
+   0.8
+  ],
+  "altloc_input": [
+   ""
+  ],
+  "altloc_written": [
+   ""
+  ]
+ },
+ {
+  "build": "this branch",
+  "input": "single conformer",
+  "transformer": "cctbx",
+  "fails_in": "_solve_miqp",
+  "max_coordinate_shift_A": 0.0,
+  "b_ratio_min": 1.0,
+  "b_ratio_max": 1.0,
+  "occupancy_input": [
+   0.8
+  ],
+  "occupancy_written": [
+   0.8
+  ],
+  "altloc_input": [
+   ""
+  ],
+  "altloc_written": [
+   ""
+  ]
+ },
+ {
+  "build": "this branch",
+  "input": "altlocs A and B",
+  "transformer": "qfit",
+  "fails_in": "_solve_miqp",
+  "max_coordinate_shift_A": 0.0,
+  "b_ratio_min": 1.0,
+  "b_ratio_max": 1.0,
+  "occupancy_input": [
+   0.6
+  ],
+  "occupancy_written": [
+   0.6
+  ],
+  "altloc_input": [
+   "A"
+  ],
+  "altloc_written": [
+   "A"
+  ]
+ },
+ {
+  "build": "this branch",
+  "input": "single conformer",
+  "transformer": "qfit",
+  "fails_in": "_update_transformer",
+  "max_coordinate_shift_A": 0.0,
+  "b_ratio_min": 1.0,
+  "b_ratio_max": 1.0,
+  "occupancy_input": [
+   0.8
+  ],
+  "occupancy_written": [
+   0.8
+  ],
+  "altloc_input": [
+   ""
+  ],
+  "altloc_written": [
+   ""
+  ]
+ }
+]
