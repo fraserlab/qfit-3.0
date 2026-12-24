@@ -258,6 +258,10 @@ class _BaseQFit(ABC):
             conformers.append(conformer)
         return conformers
 
+    def _get_input_coor_and_b(self):
+        """Coordinates and B-factors to use when no conformer is left."""
+        return self.conformer.coor, self.conformer.b
+
     def _get_transformer(self, *args, **kwds):
         return get_transformer(self.options.transformer, *args, **kwds)
 
@@ -329,8 +333,9 @@ class _BaseQFit(ABC):
             logger.warning(
                 "No conformers available; falling back to input conformer."
             )
-            coor_set = [self.conformer.coor]
-            b_set = [self.conformer.b]
+            coor, b = self._get_input_coor_and_b()
+            coor_set = [coor]
+            b_set = [b]
             occupancies = [self.conformer.q]
         else:
             coor_set = self._coor_set
@@ -1233,14 +1238,15 @@ class QFitRotamericResidue(_BaseQFit):
     def primary_entity(self):
         return self.residue
 
-    def reset_residue(self, residue, structure):
-        self.conformer = residue.copy()
-        self.structure = structure.copy()
-        self.residue = residue
-        self._occupancies = [residue.q]
-        self._coor_set = [residue.coor]
-        self._bs = [residue.b]
-        self._input_b = np.array(residue.b, dtype=np.float64)
+    def _set_data(self, conformer, structure, xmap, reset_q=True):
+        super()._set_data(conformer, structure, xmap, reset_q=reset_q)
+        # Sampling writes every candidate into the residue (the clash check
+        # and the transformer do), so the residue has the coordinates of the
+        # input only until sampling starts. Keep them, like _input_b.
+        self._input_coor = np.array(conformer.coor, dtype=np.float64)
+
+    def _get_input_coor_and_b(self):
+        return self._input_coor.copy(), self._input_b.copy()
 
     @property
     def directory_name(self):
@@ -1710,8 +1716,11 @@ class QFitRotamericResidue(_BaseQFit):
         if len(conformers) == 0:
             msg = "No conformers could be generated. " "Using Deposited conformer."
             logger.warning(msg)
-            self._coor_set = [self.residue.coor]
-            self._bs = [self.residue.b]
+            # Not self.residue.coor and .b: those are the last candidate
+            # that sampling wrote into the residue.
+            coor, b = self._get_input_coor_and_b()
+            self._coor_set = [coor]
+            self._bs = [b]
             self._occupancies = [1.0]
             conformers = self.get_conformers()
         for n, conformer in enumerate(conformers, start=1):

@@ -693,6 +693,11 @@ def _run_qfit_residue(residue, structure, xmap, options, logqueue,
     chain = structure_resi[chainid]
     conformer = chain.conformers[0]
     residue = conformer[residue.id]
+    # The fallback for a residue that cannot be sampled. It has to be a copy
+    # made now: QFitRotamericResidue works on `residue` in place (it sets the
+    # occupancy to 1, and the clash check and the transformer write every
+    # candidate's coordinates and B-factors into it).
+    input_conformer = residue.copy()
     altlocs = sorted(list(set(residue.altloc)))
     if len(altlocs) > 1:
         try:
@@ -724,6 +729,9 @@ def _run_qfit_residue(residue, structure, xmap, options, logqueue,
     try:
         qfit = QFitRotamericResidue(residue, structure_new, xmap, options)
         qfit.run()
+        if len(qfit.get_conformers()) == 0:
+            # qfit.tofile() would write its own stand-in, with occupancy 1.
+            raise RuntimeError("Sampling left no conformer.")
     except Exception as e:
         # Any failure, not only the RuntimeErrors qFit raises itself: e.g. a
         # neighbour with an incomplete backbone gives an IndexError.
@@ -738,10 +746,8 @@ def _run_qfit_residue(residue, structure, xmap, options, logqueue,
             f"[{identifier}] This is a result of the following exception:\n"
             f"{tb})"
         )
-        if qfit is None:
-            residue.tofile(fname)
-            return f"[{identifier}]: 1 conformer"
-        qfit.reset_residue(residue, structure)
+        input_conformer.tofile(fname)
+        return f"[{identifier}]: 1 conformer"
 
     # Save multiconformer_residue
     qfit.tofile()
