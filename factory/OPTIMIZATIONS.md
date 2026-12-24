@@ -438,7 +438,7 @@ status line must be written exactly as shown, because the job runner parses it.
   about 0.9 GB (estimate of the entry, not measured by the gate). PR #39.
 
 ## OPT-008: Do not start a manager process for the log queue when it is not needed
-- **Status:** open
+- **Status:** rejected
 - **Where:** src/qfit/command_line/qfit_protein.py,
   `QFitProtein._run_qfit_residue_parallel` (`mgr = mp.Manager()`)
 - **Evidence:** Scout 2026-12-21. `--stages overhead` without the profiler,
@@ -465,4 +465,14 @@ status line must be written exactly as shown, because the job runner parses it.
   `queue.Queue` has; `poolworker_setup_logging(logqueue)` is also called in
   the main process on the `nproc == 1` path and must keep working with the
   plain queue (check that log lines are neither lost nor duplicated).
-- **Result:**
+- **Result:** Rejected. Gate 2026-12-24, median of 3 runs, main -> branch:
+  `residues` 140.85 s -> 139.66 s, `overhead` 3.09 s -> 1.10 s (64% faster),
+  `segment` 9.08 s -> 9.35 s, total 152.78 s -> 150.16 s (1.7% faster), below
+  the required 5%. Output identical; tests 312 passed, 0 failed on the branch
+  (305 on main, plus the 7 new ones). The change does what was expected (a
+  `queue.Queue` and no pool unless `nproc > 1` and there are residues to
+  sample; the manager only on that path), but `overhead` is 2% of the
+  benchmark, so it cannot pass on its own, and OPT-006 and OPT-007 were
+  merged before it could ride along. Worth folding into a larger change to
+  `_run_qfit_residue_parallel`; keep a reference to the manager for as long
+  as its queue is in use.
