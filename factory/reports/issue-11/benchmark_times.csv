@@ -1,0 +1,16 @@
+stage,main_seconds,fix_seconds,fix_over_main
+residue A_62,3.7,44.8,12.11
+residue A_63,42.3,69.0,1.63
+residue A_64,19.9,82.2,4.13
+residue A_65,7.4,30.5,4.12
+residue A_66,16.9,140.6,8.32
+residue A_67,29.4,373.8,12.71
+residue A_68,7.4,90.9,12.28
+residue A_69,68.9,205.3,2.98
+residue A_97,66.7,170.1,2.55
+residue A_109,9.7,57.9,5.97
+residue A_167,54.6,188.9,3.46
+residues total,327.0,1454.0,4.45
+overhead,4.0,4.2,1.05
+segment,7.8,8.6,1.1
+total,338.8,1466.8,4.33
