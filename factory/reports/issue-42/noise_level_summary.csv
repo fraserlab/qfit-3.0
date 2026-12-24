@@ -1,0 +1,33 @@
+transformer,floor,noise_level,cases,cases_with_two_conformers,other_cases
+cctbx,0.3,0.0,17,15,"CYS (4), HIS (3)"
+cctbx,0.3,0.05,17,15,"CYS (4), HIS (3)"
+cctbx,0.3,0.1,17,16,HIS (3)
+cctbx,0.3,0.15,17,17,
+cctbx,0.3,0.2,17,17,
+cctbx,0.3,0.25,17,16,TRP (1)
+cctbx,0.3,0.3,17,16,TRP (1)
+cctbx,0.3,0.4,17,14,"ARG (1), ASP (1), TRP (1)"
+cctbx,0.0,0.0,17,8,"ASP (4), CYS (4), HIS (4), ILE (3), LEU (3), SER (4), THR (4), TRP (3), VAL (4)"
+cctbx,0.0,0.05,17,14,"CYS (4), THR (3), VAL (3)"
+cctbx,0.0,0.1,17,17,
+cctbx,0.0,0.15,17,17,
+cctbx,0.0,0.2,17,17,
+cctbx,0.0,0.25,17,17,
+cctbx,0.0,0.3,17,17,
+cctbx,0.0,0.4,17,16,TRP (1)
+qfit,0.3,0.0,17,16,CYS (4)
+qfit,0.3,0.05,17,17,
+qfit,0.3,0.1,17,17,
+qfit,0.3,0.15,17,17,
+qfit,0.3,0.2,17,17,
+qfit,0.3,0.25,17,16,TRP (1)
+qfit,0.3,0.3,17,15,"ASP (1), TRP (1)"
+qfit,0.3,0.4,17,12,"ARG (failed), ASP (1), PHE (1), TRP (1), TYR (1)"
+qfit,0.0,0.0,17,13,"CYS (4), SER (4), THR (4), VAL (4)"
+qfit,0.0,0.05,17,16,CYS (4)
+qfit,0.0,0.1,17,17,
+qfit,0.0,0.15,17,17,
+qfit,0.0,0.2,17,17,
+qfit,0.0,0.25,17,17,
+qfit,0.0,0.3,17,16,TRP (1)
+qfit,0.0,0.4,17,16,TRP (1)

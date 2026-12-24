@@ -766,12 +766,25 @@ class _BaseQFit(ABC):
         return bool(self.options.external_clash and self.detect_clashes())
 
     def is_same_rotamer(self, rotamer, chis):
-        # Check if the residue configuration corresponds to the
-        # current rotamer
-        dchi_max = 360 - self.options.rotamer_neighborhood
+        """Whether the chi angles built so far belong to a library rotamer.
+
+        The tolerance is the largest offset the sampling window applies to a
+        rotamer, which is more than rotamer_neighborhood when that is not a
+        multiple of dihedral_stepsize (10 and 6 give offsets up to 14). With
+        rotamer_neighborhood itself as the tolerance, a conformer selected at
+        such an offset matched no rotamer in the next chi stage, was given no
+        candidates there and dropped out without a message (issue 42).
+        """
+        tolerance = max(
+            self.options.rotamer_neighborhood,
+            float(np.max(np.abs(self.get_sampling_window()))),
+        )
+        dchi_max = 360 - tolerance
         for curr_chi, rotamer_chi in zip(chis, rotamer):
             delta_chi = abs(curr_chi - rotamer_chi)
-            if dchi_max > delta_chi > self.options.rotamer_neighborhood:
+            # the small margin keeps an angle exactly at the largest offset,
+            # which get_chi() returns with rounding error
+            if dchi_max - 1e-3 > delta_chi > tolerance + 1e-3:
                 return False
         return True
 

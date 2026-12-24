@@ -1,0 +1,6 @@
+data,map,residues,shell_excess_mean,shell_excess_median,shell_excess_quartiles,residues_shell_excess_above_0.1,inner_excess_mean,model_in_shell_mean,map_in_shell_mean
+1G8A,composite omit map (2FOFCWT),227,0.226,0.236,0.197 0.269,219,0.022,0.142,0.369
+4MS6,composite omit map (2FOFCWT),203,0.191,0.192,0.176 0.209,203,-0.014,0.117,0.308
+3NM0,composite omit map (2FOFCWT),274,0.191,0.193,0.173 0.213,274,-0.011,0.141,0.332
+5ORL,REFMAC 2mFo-DFc (FWT),264,0.041,0.038,0.01 0.065,22,-0.031,0.168,0.209
+4E3Y,REFMAC 2mFo-DFc (FWT),120,0.002,0.0,-0.031 0.04,1,-0.275,0.24,0.242

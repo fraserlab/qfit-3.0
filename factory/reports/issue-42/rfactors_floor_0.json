@@ -1,0 +1,10 @@
+{
+ "model": "full/0/multiconformer_model2.pdb",
+ "n_atoms": 3810,
+ "n_atoms_partial_occupancy": 2488,
+ "n_reflections": 42656,
+ "n_test": 2133,
+ "d_min": 1.233,
+ "r_work": 0.2217,
+ "r_free": 0.2504
+}
