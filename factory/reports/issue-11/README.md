@@ -1,5 +1,8 @@
 # Issue 11: B-factor sampling had no effect with the default transformer
 
+**Run of 2026-12-24 (owner decision to merge; clean timing of the benchmark,
+2.06 times slower than `main`): see [TIMING_20261224.md](TIMING_20261224.md).**
+
 **Run of 2026-12-23 (the solvent floor on real data and on synthetic data
 with bulk solvent): see [SOLVENT_FLOOR.md](SOLVENT_FLOOR.md).** What follows
 is the report of the run of 2026-12-18.
