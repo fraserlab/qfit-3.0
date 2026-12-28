@@ -476,3 +476,141 @@ status line must be written exactly as shown, because the job runner parses it.
   merged before it could ride along. Worth folding into a larger change to
   `_run_qfit_residue_parallel`; keep a reference to the manager for as long
   as its queue is in use.
+
+## OPT-009: Solve the QP splits of an oversized conformer set in worker processes, each section as soon as it is converted
+- **Status:** open
+- **Where:** src/qfit/qfit.py, `_BaseQFit._qp_score_sections`; src/qfit/solvers.py,
+  `CVXPYSolver.solve_qp_together` (and the worker pool that
+  `solve_miqp_thresholds` already uses, `_get_miqp_pool`)
+- **Evidence:** Scout 2026-12-28. Full benchmark without the profiler, with
+  wall-clock timers around the steps: `residues` 297.95 s, `overhead` 3.60 s,
+  `segment` 7.69 s, total 309.2 s (a run without the timers: 299.37 / 4.20 /
+  7.96 s), so the gate's 5% is about 15.5 s. The machine was not idle (load
+  average about 5 from other processes throughout), so read every figure here
+  as approximate. Where the `residues` stage goes now: the MIQP threshold
+  scans 164.4 s (55%, 36 scans), the three `_qp_score_sections` calls of
+  PHE69, TRP97 and TYR167 109.5 s (37%), everything else about 24 s
+  (`_convert` outside those calls, the 33 single-split QPs 6.2 s, backbone
+  sampling 4.1 s, the sampling loops). cProfile of `--stages residues` agrees:
+  164.4 s waiting for the MIQP workers, 136.0 s in `solve_qp_together`.
+  The MIQP scans have nothing exact left: six scans are 142.2 s (75 to 210
+  variables, now that the five B-factor copies of `sample_b` differ), and a
+  replay of four of them in the pool showed each scan waiting for one
+  single-core SCIP solve (e.g. 0.46, 1.81, 12.7, 33.8 and 19.1 s for the five
+  thresholds of a 90-variable problem; CPU time equal to wall time, the same
+  on a second replay).
+  The QP step does have slack. A timeline of `_qp_score_sections` for TYR167
+  (34.0 s; `time.perf_counter` and `time.thread_time` around each call):
+  `_convert` of section 1 and of section 2, 1.97 s each; `compute_quadratic_coeffs`
+  0.9 s each; four `get_problem_data` calls one after the other, 3.6 s; then
+  the four threads. `osqp.setup` of the four splits ended 1.9, 4.0, 7.1 and
+  10.8 s after the threads started, with 1.9, 2.2, 3.3 and 3.8 s of CPU time
+  each: the setups hold the GIL and run one after the other, only
+  `osqp.solve` (12.3 to 15.6 s of CPU each) runs side by side, and the last
+  solve, which decides when the step ends, starts 10.8 s late. During all of
+  the 9.4 s before the threads start, and while the parent waits for them, the
+  five MIQP worker processes are idle.
+- **Idea:** For the oversized branch, give each split to a worker process
+  instead of a thread, and do it per section: convert section 1, compute its
+  `quad_obj`/`lin_obj`, submit its two splits (the sliced `P`, `q`) to the
+  pool, then convert section 2 and submit its two splits, then collect the
+  four results in the present order and continue as now (`_set_qp_solution`,
+  `_update_conformers`, `_save_intermediate` for section 1, then section 2).
+  A worker builds the problem `_build_qp_problems` builds and calls
+  `prob.solve()`, so canonicalization and OSQP's setup also run in parallel.
+  When the process has no pool (daemonic pool workers of `qfit_protein
+  --nproc N`, or a pool that cannot start) keep today's thread path. The
+  single-split QPs stay where they are (0.7 to 1.2 s each for 855 to 1,026
+  conformers, less than the cost of shipping them is worth).
+- **Expected gain:** Prototype on the two recorded `quad_obj`/`lin_obj` pairs of
+  TYR167, same session: today's way (canonicalize in the parent, four
+  threads) 25.3 s and 28.2 s; four worker processes given all four splits at
+  once 23.1 s and 21.7 s; staggered as described, with a stand-in for the
+  parent's work on each section (2 s of single-thread work and an
+  8,550 x 8,550 Gram matrix, 2.5 to 2.6 s per section) 25.9 s and 24.9 s for
+  the whole step, against the 34.0 s `_qp_score_sections` takes now. That is
+  about 8 s for TYR167; if PHE69 and TRP97 gain in proportion, about 25 s of
+  the 109.5 s, 8% of `residues` and of the total. The stand-in is the weak
+  point of the estimate (the real `_convert` is 1.97 s and the real
+  coefficients 0.9 s per section). Nothing on `overhead` or `segment`. As with
+  OPT-005 to OPT-007 the gain needs idle cores and does not reach
+  `qfit_protein --nproc N` with N > 1. If the measured gain comes out close to
+  the 5% line, OPT-010 below and the change of OPT-008 (rejected only for
+  being 1.7% on its own; the gate found it output-identical, and its Result
+  describes the implementation) touch other code and can go into the same
+  pull request: about 3.7 s and 2.0 s more.
+- **Output risk:** Each worker solves the problem that is solved today with
+  cvxpy's defaults. In the prototype the weights of all four splits were
+  bit-identical between threads and processes (two runs), and the interleaved
+  weights of both sections were equal to the ones the benchmark itself
+  computed in all four runs with processes. What differed is `prob.value`, in the last digits: it
+  is the objective re-evaluated at the solution (see OPT-003), and a pickled
+  `P[split::splits, split::splits]` is a contiguous copy where the parent has
+  a strided view, so the products are summed in another order. No caller
+  uses the value `_solve_qp` returns or the QP's `objective_value`, but
+  `_set_qp_solution` stores it; to keep it identical too, evaluate it in the
+  parent as now (set the variable's value from the worker's weights and take
+  `prob.objective.value`) or check that nothing reads it and say so in the
+  pull request. Other points: an error or a non-optimal status in a worker
+  must surface as it does now; section 2 must be converted without reading
+  anything that section 1's solution writes (already true since OPT-007);
+  memory: each split's `P` (2,583 x 2,583, 53 MB) is pickled to a worker and
+  canonicalized there, so the parent's peak does not rise but four workers
+  hold a few hundred MB each while they solve.
+- **Result:**
+
+## OPT-010: Solve the single MIQPs of the parent process in a pool worker
+- **Status:** open
+- **Where:** src/qfit/solvers.py, `CVXPYSolver.solve_miqp` (reached from
+  `QFitSegment.find_paths` through `_BaseQFit._solve_miqp` with
+  `do_BIC_selection=False`); cause in src/qfit/command_line/qfit_protein.py,
+  `os.environ["OMP_NUM_THREADS"] = "1"` (line 29, after the imports)
+- **Evidence:** Scout 2026-12-28, same timed benchmark run as OPT-009. The
+  `segment` stage is 7.69 s, of which 4.49 s (58%) is four `solve_miqp` calls
+  with 17, 7, 1 and 11 variables: 1.53, 0.92, 0.63 and 1.41 s. Problems of
+  that size take 0.01 to 0.2 s in the pool workers of the threshold scan.
+  The difference is the OpenMP thread count. `qfit_protein.py` sets
+  `OMP_NUM_THREADS=1` after numpy, scipy and cctbx are imported, which is
+  too late for the process itself (its OpenMP runtime is already running
+  with all cores) but is inherited by every spawned worker. Replays of
+  recorded problems: a 20-variable MIQP takes 2.4 to 2.5 s in a process with
+  the default thread count (1.1 s of CPU, the rest waiting) and 0.19 s with
+  one thread; a 70-variable one 11.8 to 12.3 s against 2.3 s; with
+  `qfit_protein` imported first, as the benchmark does, the parent still
+  takes 2.46 s and 12.3 s while its workers take 0.23 s and 2.3 s. With
+  `OMP_NUM_THREADS=1` exported before Python starts, the same four solves of
+  the benchmark take 0.77 s and `segment` 3.85 s. Exporting it for the whole
+  process is not the fix, though: the parent's BLAS then has one thread too
+  and the Gram matrices get slower (`_gram_matrix` 3.0 s -> 16.4 s,
+  `residues` 297.95 s -> 308.70 s in that run). `threadpoolctl` is not
+  installed in the environment.
+- **Idea:** When the process has a pool (`_get_miqp_pool()`), let
+  `solve_miqp` submit its one problem to it and wait for the result, as
+  `solve_miqp_thresholds` does for a scan; otherwise solve in the calling
+  process as now. The pool's workers get the thread setting from the
+  environment they are started with.
+- **Expected gain:** About 3.7 s of the 7.7 s `segment` stage (48%) on the
+  benchmark, which is 1.2% of the total: below the gate's 5% on its own, so
+  do it in the same pull request as OPT-009 (both are in `solvers.py` and use
+  the same pool). The benchmark understates it, because its stitched model
+  has four multiconformer residues: `--stages overhead segment
+  --checkpoints-from example/qfit_protein_example/multiconformer_model2.pdb`
+  (a whole multiconformer model, `segment` 22.31 s) has 16 such solves with 2
+  to 17 variables taking 9.07 s in the parent, and the same 16 problems took
+  0.61 s through one pool worker, submit and result included. In the
+  benchmark the pool already exists when `segment` runs; a `qfit_protein` run
+  whose parent has not started one pays about 1.3 s once (OPT-006) to start
+  it, which a run with few segment solves does not earn back: start the pool
+  for this only when it is already there, or accept that cost knowingly.
+- **Output risk:** The problem, SCIP and its settings are the same; only the
+  process and its thread count change. The weights were bit-identical
+  between the parent and a worker for all 16 recorded segment problems, and
+  between a default-thread process and single-thread workers for the 5
+  thresholds of 4 replayed scans (5, 20, 25 and 70
+  variables); `prob.value` was not compared bit for bit
+  and should be. A `SolverError` raised in the worker must reach
+  `QFitSegment.find_paths`, which catches it, as it does now, and a broken
+  pool must fall back to the in-process solve. `solver.weights` and
+  `solver.objective_value` must be set by `_set_miqp_solution` exactly as
+  after an in-process solve.
+- **Result:**
