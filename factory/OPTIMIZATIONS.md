@@ -565,7 +565,7 @@ status line must be written exactly as shown, because the job runner parses it.
   objective value is evaluated in the parent on the strided views, so it is
   bit-identical too. A single split, a process without a pool and a pool
   that breaks keep the thread path. OPT-010 and the change of OPT-008 were
-  not needed to pass and are not included. PR #PRNUM.
+  not needed to pass and are not included. PR #47.
 
 ## OPT-010: Solve the single MIQPs of the parent process in a pool worker
 - **Status:** open
