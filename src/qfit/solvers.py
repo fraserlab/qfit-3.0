@@ -5,6 +5,7 @@ import logging
 import multiprocessing
 import os
 import sys
+import warnings
 from abc import ABC, abstractmethod
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
@@ -188,6 +189,22 @@ def _solve_miqp_problem(P, q, threshold, cardinality):
     prob = cp.Problem(objective, constraints)
     prob.solve(solver="SCIP")
     return w.value, prob.value
+
+
+def _qp_split_problem(P, q):
+    """The cvxpy problem of one split of solve_qp(); returns (problem, variable)."""
+    m = len(P)
+    w = cp.Variable(m)
+    objective = cp.Minimize(0.5 * cp.quad_form(w, cp.psd_wrap(P)) + q.T @ w)
+    constraints = [w >= np.zeros(m), np.ones(m).T @ w <= 1]
+    return cp.Problem(objective, constraints), w
+
+
+def _solve_qp_split(P, q):
+    """Build and solve one split of solve_qp(); returns (w.value, prob.status)."""
+    prob, w = _qp_split_problem(P, q)
+    prob.solve()
+    return w.value, prob.status
 
 
 def _get_miqp_pool():
@@ -432,24 +449,89 @@ class CVXPYSolver(QPSolver, MIQPSolver):
             # take every splits-th element with split as an offset, guaranteeing full coverage
             P = self.quad_obj[split::splits, split::splits]
             q = self.lin_obj[split::splits]
-            m = len(P)
-            w = cp.Variable(m)
-            objective = cp.Minimize(0.5 * cp.quad_form(w, cp.psd_wrap(P)) + q.T @ w)
-            constraints = [w >= np.zeros(m), np.ones(m).T @ w <= 1]
-            prob = cp.Problem(objective, constraints)
-            problems.append((prob, w))
+            problems.append(_qp_split_problem(P, q))
         return problems
 
-    def _set_qp_solution(self, problems):
-        """Take weights and objective value from the solved problems of the splits."""
-        splits = len(problems)
-        for split, (prob, w) in enumerate(problems):
+    def _set_qp_solution(self, solutions):
+        """Take weights and objective value from the solutions of the splits.
+
+        Args:
+            solutions (list): one (prob.value, w.value) tuple per split.
+        """
+        splits = len(solutions)
+        for split, (value, weights) in enumerate(solutions):
             # I'm not sure why objective_values is calculated this way, but doing
             # so to be compatible with the former CPLEXSolver class
-            self._objective_value += 2 * prob.value + self.target.T @ self.target
+            self._objective_value += 2 * value + self.target.T @ self.target
             self._objective_value /= splits
-            self._weights[split::splits] = w.value / splits
+            self._weights[split::splits] = weights / splits
         self.construct_weights()
+
+    def start_qp(self, split_threshold=3000):
+        """Begin solve_qp() in worker processes, if it has several splits.
+
+        Each split is sent to a worker process, which builds and solves the
+        problem solve_qp() would, so that cvxpy's canonicalization and the
+        setup of the solver (which hold the GIL) also run side by side, and
+        the caller can go on with other work until finish_qp().
+
+        Returns:
+            bool: True if the splits were submitted; finish_qp() must then be
+            called. False if nothing was done (a single split, or no worker
+            processes); solve_qp() is then still to be called.
+        """
+        if self.quad_obj is None or self.lin_obj is None:
+            self.compute_quadratic_coeffs()
+        splits = len(self.valid_indices) // split_threshold + 1
+        if splits == 1:
+            return False
+        pool = _get_miqp_pool()
+        if pool is None:
+            return False
+        try:
+            futures = [
+                pool.submit(
+                    _solve_qp_split,
+                    np.ascontiguousarray(self.quad_obj[split::splits, split::splits]),
+                    np.ascontiguousarray(self.lin_obj[split::splits]),
+                )
+                for split in range(splits)
+            ]
+        except (BrokenProcessPool, OSError) as exc:
+            logger.warning("QP worker processes lost (%s); solving in threads", exc)
+            _discard_miqp_pool()
+            return False
+        self._qp_pending = (futures, split_threshold)
+        return True
+
+    def finish_qp(self):
+        """Wait for the splits of start_qp(); leaves what solve_qp() leaves."""
+        futures, split_threshold = self._qp_pending
+        self._qp_pending = None
+        try:
+            # result() re-raises what the solver raised in its worker
+            results = [future.result() for future in futures]
+        except (BrokenProcessPool, OSError) as exc:
+            logger.warning("QP worker processes lost (%s); solving in threads", exc)
+            _discard_miqp_pool()
+            CVXPYSolver.solve_qp_together([self], split_threshold=split_threshold)
+            return
+        solutions = []
+        problems = self._build_qp_problems(split_threshold)
+        for (prob, w), (weights, status) in zip(problems, results):
+            if status in cp.settings.INACCURATE:
+                # prob.solve() said this in the worker
+                warnings.warn(
+                    "Solution may be inaccurate. Try another solver, "
+                    "adjusting the solver settings, or solve with "
+                    "verbose=True for more information."
+                )
+            # prob.value is the objective evaluated at the solution; it is
+            # evaluated here, on the arrays solve_qp() uses, because a sum
+            # over the worker's copy of P can differ in the last digits.
+            w.value = weights
+            solutions.append((prob.objective.value, weights))
+        self._set_qp_solution(solutions)
 
     def solve_qp(self, split_threshold=3000):
         CVXPYSolver.solve_qp_together([self], split_threshold=split_threshold)
@@ -492,7 +574,9 @@ class CVXPYSolver(QPSolver, MIQPSolver):
                 prob.unpack_results(future.result(), chain, inverse_data)
 
         for solver, solver_problems in zip(solvers, problems):
-            solver._set_qp_solution(solver_problems)
+            solver._set_qp_solution(
+                [(prob.value, w.value) for prob, w in solver_problems]
+            )
 
 
 ###############################

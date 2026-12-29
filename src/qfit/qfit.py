@@ -415,8 +415,9 @@ class _BaseQFit(ABC):
 
         Gives what _convert(), _solve_qp(), _update_conformers() and
         _save_intermediate() give when run on one section after the other,
-        but all sections are converted first and their QPs are solved
-        together.
+        but the QPs of the sections are solved together: in worker
+        processes, each section's from the moment it is converted, or, where
+        that is not possible, after all sections are converted.
 
         Args:
             sections (list): one (coor_set, bs) tuple per section.
@@ -429,6 +430,7 @@ class _BaseQFit(ABC):
         """
         qp_solver_class = get_qp_solver_class(self.options.qp_solver)
         solvers = []
+        started = []
         converted = []
         for coor_set, bs in sections:
             self._coor_set = coor_set
@@ -436,14 +438,22 @@ class _BaseQFit(ABC):
             self._convert()
             logger.info("Solving QP for %d target values with %d models",
                         len(self._target), len(self._models))
-            solvers.append(qp_solver_class(self._target, self._models))
+            solver = qp_solver_class(self._target, self._models)
+            solvers.append(solver)
             converted.append((self._coor_set, self._bs))
+            # the next section is converted while this one is being solved
+            started.append(hasattr(solver, "start_qp") and solver.start_qp())
 
+        waiting = [solver for solver, begun in zip(solvers, started) if not begun]
         if hasattr(qp_solver_class, "solve_qp_together"):
-            qp_solver_class.solve_qp_together(solvers)
+            if waiting:
+                qp_solver_class.solve_qp_together(waiting)
         else:
-            for solver in solvers:
+            for solver in waiting:
                 solver.solve_qp()
+        for solver, begun in zip(solvers, started):
+            if begun:
+                solver.finish_qp()
 
         results = []
         for n, ((coor_set, bs), solver) in enumerate(zip(converted, solvers), 1):
