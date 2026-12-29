@@ -478,7 +478,7 @@ status line must be written exactly as shown, because the job runner parses it.
   as its queue is in use.
 
 ## OPT-009: Solve the QP splits of an oversized conformer set in worker processes, each section as soon as it is converted
-- **Status:** open
+- **Status:** merged
 - **Where:** src/qfit/qfit.py, `_BaseQFit._qp_score_sections`; src/qfit/solvers.py,
   `CVXPYSolver.solve_qp_together` (and the worker pool that
   `solve_miqp_thresholds` already uses, `_get_miqp_pool`)
@@ -557,7 +557,15 @@ status line must be written exactly as shown, because the job runner parses it.
   memory: each split's `P` (2,583 x 2,583, 53 MB) is pickled to a worker and
   canonicalized there, so the parent's peak does not rise but four workers
   hold a few hundred MB each while they solve.
-- **Result:**
+- **Result:** Gate 2026-12-29, median of 3 runs, main -> branch:
+  `residues` 302.83 s -> 281.08 s, `overhead` 3.37 s -> 3.68 s, `segment`
+  7.24 s -> 7.21 s, total 313.61 s -> 292.01 s (6.9% faster, 1.07x). Output
+  model identical. `CVXPYSolver.start_qp` submits the splits of a section to
+  the MIQP pool right after its `_convert`, `finish_qp` collects them; the
+  objective value is evaluated in the parent on the strided views, so it is
+  bit-identical too. A single split, a process without a pool and a pool
+  that breaks keep the thread path. OPT-010 and the change of OPT-008 were
+  not needed to pass and are not included. PR #PRNUM.
 
 ## OPT-010: Solve the single MIQPs of the parent process in a pool worker
 - **Status:** open
