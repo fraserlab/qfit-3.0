@@ -568,7 +568,7 @@ status line must be written exactly as shown, because the job runner parses it.
   not needed to pass and are not included. PR #47.
 
 ## OPT-010: Solve the single MIQPs of the parent process in a pool worker
-- **Status:** open
+- **Status:** rejected
 - **Where:** src/qfit/solvers.py, `CVXPYSolver.solve_miqp` (reached from
   `QFitSegment.find_paths` through `_BaseQFit._solve_miqp` with
   `do_BIC_selection=False`); cause in src/qfit/command_line/qfit_protein.py,
@@ -621,4 +621,17 @@ status line must be written exactly as shown, because the job runner parses it.
   pool must fall back to the in-process solve. `solver.weights` and
   `solver.objective_value` must be set by `_set_miqp_solution` exactly as
   after an in-process solve.
-- **Result:**
+- **Result:** Rejected. Gate 2026-12-30, median of 3 runs, main -> branch:
+  `residues` 281.43 s -> 282.49 s, `overhead` 3.66 s -> 3.83 s, `segment`
+  7.73 s -> 3.51 s (55% faster), total 292.74 s -> 289.97 s (0.9% faster),
+  below the required 5%. Output identical; tests 354 passed, 0 failed on the
+  branch (347 on main, plus the 7 new ones). The change does what was
+  expected: `CVXPYSolver.solve_miqp` submitted its problem to the MIQP pool
+  when the process already had one (`_miqp_pool` set and `_miqp_pool_pid`
+  equal to `os.getpid()`; no pool was started for it) and took the result,
+  falling back to the in-process solve after discarding a broken pool; the
+  weights and `prob.value` from a worker were bit-identical to the
+  in-process ones in the unit test (1, 7 and 17 variables, with threshold,
+  cardinality, both and neither). But `segment` is 2.6% of the benchmark, so
+  the idea cannot pass on its own, and OPT-009 was merged before it could
+  ride along. Worth folding into a larger change to `solvers.py`. PR #48.
