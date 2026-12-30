@@ -634,4 +634,4 @@ status line must be written exactly as shown, because the job runner parses it.
   in-process ones in the unit test (1, 7 and 17 variables, with threshold,
   cardinality, both and neither). But `segment` is 2.6% of the benchmark, so
   the idea cannot pass on its own, and OPT-009 was merged before it could
-  ride along. Worth folding into a larger change to `solvers.py`.
+  ride along. Worth folding into a larger change to `solvers.py`. PR #48.
