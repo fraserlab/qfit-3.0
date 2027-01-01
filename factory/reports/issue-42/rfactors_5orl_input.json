@@ -1,0 +1,10 @@
+{
+ "model": "tests/qfit_io_test/5orl.pdb",
+ "n_atoms": 2388,
+ "n_atoms_partial_occupancy": 0,
+ "n_reflections": 39480,
+ "n_test": 1985,
+ "d_min": 1.69,
+ "r_work": 0.2085,
+ "r_free": 0.2411
+}

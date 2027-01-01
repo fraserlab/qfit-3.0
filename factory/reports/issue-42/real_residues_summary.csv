@@ -1,0 +1,9 @@
+group,residues,conformers_floor_0.3,conformers_floor_0,same_conformer_count,more_conformers_at_0.3,more_conformers_at_0,b_ratio_floor_0.3,b_ratio_floor_0,difference,difference_95_low,difference_95_high,b_lower_at_0.3,b_equal,b_higher_at_0.3,wilcoxon_p,occupancy_sum_floor_0.3,occupancy_sum_floor_0,residues_sum_below_0.95_floor_0.3,residues_sum_below_0.95_floor_0,median_rms_floor_0.3_scored_without_floor,median_rms_floor_0_scored_without_floor,floor_0.3_lower_rms_scored_with_floor,floor_0.3_lower_rms_scored_without_floor,seconds_floor_0.3,seconds_floor_0
+all,66,100,99,53,7,6,1.026,1.048,-0.021,-0.045,0.002,23,33,10,0.042,0.973,0.978,11,10,0.2463,0.2398,32,28,2750.9,2293.7
+buried,33,52,48,25,6,2,1.025,1.05,-0.025,-0.053,0.003,11,18,4,0.078,0.982,0.983,4,4,0.2475,0.2404,14,12,1683.2,1487.0
+exposed,33,48,51,28,1,4,1.028,1.046,-0.018,-0.056,0.019,12,15,6,0.306,0.963,0.974,7,6,0.2432,0.2391,18,16,1067.7,806.7
+1G8A,34,60,56,26,6,2,1.024,1.062,-0.038,-0.078,0.002,17,10,7,0.031,0.999,1.0,0,0,0.2899,0.2888,17,13,1796.5,1390.6
+4MS6,8,8,8,8,0,0,1.075,1.088,-0.012,-0.037,0.0,1,7,0,,0.979,0.988,2,1,0.1537,0.1537,3,3,156.3,130.6
+3NM0,8,9,9,6,1,1,0.977,0.951,0.026,0.0,0.061,0,6,2,,0.992,0.986,1,1,0.1384,0.1363,2,3,176.2,152.7
+5ORL,8,8,9,7,0,1,1.125,1.098,0.027,0.0,0.082,0,7,1,,0.972,0.972,1,1,0.1426,0.1129,3,3,278.0,306.2
+4E3Y,8,15,17,6,0,2,0.937,0.993,-0.056,-0.097,-0.02,5,3,0,,0.834,0.875,7,7,0.2774,0.2697,7,6,343.9,313.6
